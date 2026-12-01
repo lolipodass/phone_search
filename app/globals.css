@@ -462,3 +462,302 @@ button {
   font-size: 0.7em;
   color: var(--muted);
 }
+
+/* ---------- Echo Run ---------- */
+
+.game-host {
+  padding: 0;
+}
+
+.game {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: 100%;
+  min-height: 0;
+  padding: 4px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.86em;
+}
+
+.g-top,
+.g-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.g-brand {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--focus);
+}
+
+.g-save {
+  margin-left: auto;
+  font-size: 0.85em;
+  color: var(--muted);
+}
+
+.g-save.offline {
+  color: var(--danger);
+}
+
+.g-exit {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.g-status {
+  justify-content: space-between;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.g-status .low {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 1px;
+  width: 100%;
+  max-width: 420px;
+  align-self: center;
+  aspect-ratio: 9 / 7;
+  flex-shrink: 0;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  background: #10161d;
+  color: #3b4654;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.cell.t-wall {
+  background: #1d2631;
+  color: #3e4b5b;
+}
+
+.cell.t-feature {
+  color: var(--accent);
+}
+
+.cell.spikes {
+  color: #c08a4a;
+}
+
+.cell.danger {
+  background: rgba(255, 107, 107, 0.22);
+}
+
+.cell.danger-focus {
+  background: rgba(255, 107, 107, 0.5);
+}
+
+.cell.enemy {
+  color: var(--danger);
+}
+
+.cell.enemy.boss {
+  font-weight: 900;
+  text-decoration: underline;
+}
+
+.cell.enemy.calm {
+  color: var(--focus);
+}
+
+.cell.enemy.stunned {
+  opacity: 0.55;
+}
+
+.cell.targetable {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+
+.cell.focus {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.cell.player {
+  color: var(--text);
+  background: #1f3550;
+  font-weight: 900;
+}
+
+.cell.player.guarding {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.g-info {
+  min-height: 1.3em;
+  padding: 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.g-log {
+  flex: 1;
+  min-height: 2.6em;
+  margin: 0;
+  padding: 2px 4px;
+  list-style: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.g-log li {
+  color: var(--muted);
+}
+
+.g-log li:last-child {
+  color: var(--text);
+}
+
+.g-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.g-act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 3px 2px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.g-act.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.g-target {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.g-target > span {
+  color: var(--focus);
+}
+
+.g-target-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.g-foot,
+.g-notice {
+  min-height: 1.2em;
+  font-size: 0.85em;
+  color: var(--muted);
+  text-align: center;
+}
+
+.g-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-height: 0;
+}
+
+.g-menu-title {
+  margin: 0;
+  font-size: 1.1em;
+  color: var(--focus);
+}
+
+.g-menu-body p {
+  margin: 0 0 2px;
+  color: var(--muted);
+}
+
+.g-options {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.g-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  width: 100%;
+  padding: 3px 5px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.g-option.active {
+  border-color: var(--focus);
+  background: #1f2a36;
+}
+
+.g-option.disabled {
+  opacity: 0.5;
+}
+
+.g-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.g-option-hint {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+
+.g-loading {
+  margin: auto;
+  color: var(--muted);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

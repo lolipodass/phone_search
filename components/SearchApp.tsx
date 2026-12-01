@@ -11,8 +11,9 @@ import {
 import { hostnameOf, normalizeUrl, searchUrl } from '@/lib/url';
 import { SECRET_CODE } from '@/lib/config';
 import { useKeyController, type KeyField } from '@/hooks/useKeyController';
+import Game from './Game';
 
-type View = 'history' | 'links' | 'secret';
+type View = 'history' | 'links' | 'secret' | 'game';
 
 export default function SearchApp() {
   const [engine, setEngine] = useState<Engine>('ddg');
@@ -373,6 +374,9 @@ export default function SearchApp() {
       focusLater(
         () => bookmarkRefs.current.find((row) => row !== null) ?? labelRef.current,
       );
+    } else if (digit === 6) {
+      lock();
+      setView('game');
     }
   }, [lock]);
 
@@ -390,6 +394,7 @@ export default function SearchApp() {
     onCode: unlock,
     onLock: lock,
     isSecret: view === 'secret',
+    suspended: view === 'game',
     onModeChange: (nextMode, activeFieldKey) => {
       if (nextMode !== 'select') return;
       const refs: Record<string, React.RefObject<HTMLInputElement | null>> = {
@@ -447,6 +452,19 @@ export default function SearchApp() {
       : engine === 'url'
         ? 'https://site.com'
         : 'Search…';
+
+  if (view === 'game') {
+    return (
+      <main className="app game-host">
+        <Game
+          onExit={() => {
+            setView('history');
+            focusLater(() => searchDisplayRef.current ?? searchRef.current);
+          }}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="app">
@@ -556,7 +574,7 @@ export default function SearchApp() {
       <div className="hint">
         {keyboard.mode === 'type'
           ? '2-9 letters · 0 space · 1 del · # RU/EN · * select'
-          : '1-3 mode · 4/5 view · * type'}
+          : '1-3 mode · 4/5 view · 6 game · * type'}
       </div>
       <div className="status" role="status" aria-live="polite">
         {loading ? 'Loading…' : message}
@@ -583,6 +601,18 @@ export default function SearchApp() {
             <span>{option === 'history' ? 'History' : 'Links'}</span>
           </button>
         ))}
+        <button
+          type="button"
+          className="view"
+          aria-keyshortcuts="6"
+          onClick={() => {
+            lock();
+            setView('game');
+          }}
+        >
+          <span className="key-hint">6</span>
+          <span>Game</span>
+        </button>
       </div>
 
       <div className="panel">

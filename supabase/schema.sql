@@ -137,3 +137,23 @@ grant execute on function public.prune_old_rows(text, integer) to anon, authenti
 grant execute on function public.add_search(text, text) to anon, authenticated;
 grant execute on function public.add_bookmark(text, text) to anon, authenticated;
 grant execute on function public.add_secret_bookmark(text, text) to anon, authenticated;
+
+-- Echo Run game save: a single row (id = 1) holding versioned JSON.
+create table if not exists public.game_saves (
+  id integer primary key check (id = 1),
+  version integer not null,
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.game_saves enable row level security;
+
+drop policy if exists "anon_full_access_game_saves" on public.game_saves;
+create policy "anon_full_access_game_saves"
+  on public.game_saves
+  for all
+  to anon
+  using (true)
+  with check (true);
+
+grant select, insert, update, delete on public.game_saves to anon, authenticated;

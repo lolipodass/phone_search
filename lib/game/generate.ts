@@ -1,0 +1,210 @@
+import {
+  AFFIX_RANGE,
+  BOSSES,
+  ENEMIES,
+  GEAR_NAMES,
+  ITEMS,
+  RARITY_PREFIX,
+  type EnemyDef,
+} from './data';
+import { chance, int, pick, rand, shuffle } from './rng';
+import {
+  GRID_H,
+  GRID_W,
+  type AffixId,
+  type Enemy,
+  type Gear,
+  type GearSlot,
+  type Pos,
+  type RunState,
+  type ShopOffer,
+} from './types';
+
+export const actOf = (floor: number) => Math.min(5, Math.ceil(floor / 5));
+export const isBossFloor = (floor: number) => floor % 5 === 0;
+
+const AFFIX_IDS = Object.keys(AFFIX_RANGE) as AffixId[];
+const SLOTS: GearSlot[] = ['weapon', 'armor', 'charm'];
+
+function rollRarity(run: RunState, minimum = 0): 0 | 1 | 2 | 3 {
+  const roll = rand(run) - run.mods.lucky * 0.05 - run.floor * 0.006;
+  const rarity = roll < 0.04 ? 3 : roll < 0.17 ? 2 : roll < 0.47 ? 1 : 0;
+  return Math.max(minimum, rarity) as 0 | 1 | 2 | 3;
+}
+
+export function genGear(run: RunState, minimum = 0, slot?: GearSlot): Gear {
+  const chosen = slot ?? pick(run, SLOTS);
+  const act = actOf(run.floor);
+  const rarity = rollRarity(run, minimum);
+  const name = RARITY_PREFIX[rarity] + pick(run, GEAR_NAMES[chosen][act - 1]);
+  const atk = chosen === 'weapon' ? 1 + Math.floor((run.floor - 1) / 4) + (rarity >= 2 ? 1 : 0) : 0;
+  const def =
+    chosen === 'armor'
+      ? (run.floor >= 8 ? 1 : 0) + (run.floor >= 17 ? 1 : 0) + (rarity >= 2 ? 1 : 0)
+      : 0;
+  const hp = chosen === 'armor' ? 2 + Math.floor(run.floor / 3) + rarity * 2 : 0;
+  const count = chosen === 'charm' ? 1 + rarity : rarity;
+  const affixes = shuffle(run, AFFIX_IDS)
+    .slice(0, count)
+    .map((id) => {
+      const [min, max] = AFFIX_RANGE[id];
+      return { id, value: int(run, min, max) };
+    });
+  return { name, slot: chosen, rarity, atk, def, hp, affixes };
+}
+
+export function makeEnemy(run: RunState, def: EnemyDef, x: number, y: number): Enemy {
+  const step = (run.floor - 1) % 5;
+  const hpScale = def.boss ? 1 + run.heat * 0.12 : 1 + step * 0.08 + run.heat * 0.1;
+  const maxHp = Math.round(def.hp * hpScale);
+  const atk =
+    def.atk +
+    Math.floor((run.floor - 1) / 5) +
+    (def.boss ? 0 : Math.floor(step / 2)) +
+    Math.floor(run.heat / 2);
+  const uid = run.nextUid++;
+  return {
+    uid,
+    id: def.id,
+    x,
+    y,
+    hp: maxHp,
+    maxHp,
+    atk,
+    trust: 0,
+    angry: false,
+    stun: 0,
+    marked: false,
+    intent: null,
+    actsUsed: [],
+    boss: Boolean(def.boss),
+  };
+}
+
+function connected(grid: string[][], start: Pos): boolean {
+  const seen = new Set<string>([`${start.x},${start.y}`]);
+  const queue = [start];
+  while (queue.length) {
+    const current = queue.shift()!;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = current.x + dx;
+      const y = current.y + dy;
+      const key = `${x},${y}`;
+      if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) continue;
+      if (grid[y][x] === '#' || seen.has(key)) continue;
+      seen.add(key);
+      queue.push({ x, y });
+    }
+  }
+  let open = 0;
+  for (const row of grid) for (const cell of row) if (cell !== '#') open++;
+  return open === seen.size;
+}
+
+export function minionPool(floor: number): EnemyDef[] {
+  return ENEMIES.filter((enemy) => enemy.act === actOf(floor));
+}
+
+/** Builds the map and enemies for run.floor. Mutates the run. */
+export function genFloor(run: RunState) {
+  const boss = isBossFloor(run.floor);
+  const act = actOf(run.floor);
+  let grid: string[][] = [];
+  let start: Pos = { x: 0, y: 3 };
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+    grid = Array.from({ length: GRID_H }, () => Array.from({ length: GRID_W }, () => '.'));
+    start = { x: 0, y: int(run, 1, GRID_H - 2) };
+    const stairs = { x: GRID_W - 1, y: int(run, 0, GRID_H - 1) };
+    grid[stairs.y][stairs.x] = '>';
+    const walls = boss ? int(run, 2, 4) : int(run, 4, 9);
+    const hazards = boss ? int(run, 0, 2) : act >= 2 ? int(run, 1, 3) : int(run, 0, 1);
+    const free = () => {
+      for (let tries = 0; tries < 50; tries++) {
+        const x = int(run, 1, GRID_W - 2);
+        const y = int(run, 0, GRID_H - 1);
+        if (grid[y][x] === '.' && Math.abs(x - start.x) + Math.abs(y - start.y) > 1) return { x, y };
+      }
+      return null;
+    };
+    for (let i = 0; i < walls; i++) {
+      const spot = free();
+      if (spot) grid[spot.y][spot.x] = '#';
+    }
+    for (let i = 0; i < hazards; i++) {
+      const spot = free();
+      if (spot) grid[spot.y][spot.x] = '~';
+    }
+    if (!connected(grid, start)) continue;
+    if (!boss) {
+      const specials: string[] = [];
+      if (run.floor % 5 === 3) specials.push('S');
+      if (run.floor % 5 === 4) specials.push('+');
+      if (chance(run, 0.6)) specials.push('$');
+      if (chance(run, 0.45)) specials.push('?');
+      for (const tile of specials) {
+        const spot = free();
+        if (spot) grid[spot.y][spot.x] = tile;
+      }
+    }
+    break;
+  }
+
+  run.map = grid.map((row) => row.join(''));
+  run.player.x = start.x;
+  run.player.y = start.y;
+  run.enemies = [];
+
+  const openSpot = (minX: number): Pos | null => {
+    for (let tries = 0; tries < 80; tries++) {
+      const x = int(run, minX, GRID_W - 1);
+      const y = int(run, 0, GRID_H - 1);
+      const tile = run.map[y][x];
+      if (tile !== '.' && tile !== '~') continue;
+      if (run.enemies.some((enemy) => enemy.x === x && enemy.y === y)) continue;
+      if (Math.abs(x - start.x) + Math.abs(y - start.y) < 3) continue;
+      return { x, y };
+    }
+    return null;
+  };
+
+  const pool = minionPool(run.floor);
+  if (boss) {
+    const def = BOSSES[act - 1];
+    const spot = openSpot(5) ?? { x: 6, y: 3 };
+    run.enemies.push(makeEnemy(run, def, spot.x, spot.y));
+    const minion = openSpot(3);
+    if (minion) run.enemies.push(makeEnemy(run, pick(run, pool), minion.x, minion.y));
+  } else {
+    const heatExtra = (run.heat >= 3 ? 1 : 0) + (run.heat >= 6 ? 1 : 0) + (run.heat >= 9 ? 1 : 0);
+    const count = Math.min(6, 2 + Math.floor((run.floor - 1) / 6) + heatExtra);
+    for (let i = 0; i < count; i++) {
+      const spot = openSpot(3);
+      if (spot) run.enemies.push(makeEnemy(run, pick(run, pool), spot.x, spot.y));
+    }
+  }
+
+  for (const enemy of run.enemies) {
+    if (!run.seen.includes(enemy.id)) run.seen.push(enemy.id);
+  }
+}
+
+export function priceMod(run: RunState): number {
+  let mod = 1;
+  if (run.spares > run.kills) mod *= 0.85;
+  if (run.kills > 3 && run.kills > run.spares * 2) mod *= 1.25;
+  if (run.heat >= 5) mod *= 1.2;
+  return mod;
+}
+
+export function genShop(run: RunState): ShopOffer[] {
+  const mod = priceMod(run);
+  const stock = ITEMS.filter((item) => item.id !== 'letter' || run.floor >= 8);
+  const offers: ShopOffer[] = shuffle(run, stock)
+    .slice(0, 3)
+    .map((item) => ({ kind: 'item', itemId: item.id, price: Math.round(item.price * mod) }));
+  const gear = genGear(run, 1);
+  offers.push({ kind: 'gear', gear, price: Math.round((20 + gear.rarity * 18 + run.floor * 2) * mod) });
+  offers.push({ kind: 'mend', price: Math.round(15 * mod) });
+  return offers;
+}
