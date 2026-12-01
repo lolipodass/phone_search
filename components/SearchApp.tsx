@@ -10,6 +10,7 @@ import {
 } from '@/lib/types';
 import { hostnameOf, normalizeUrl, searchUrl } from '@/lib/url';
 import { SECRET_CODE } from '@/lib/config';
+import { useKeyController, type KeyField } from '@/hooks/useKeyController';
 
 type View = 'history' | 'links' | 'secret';
 
@@ -23,7 +24,6 @@ export default function SearchApp() {
   const [urlInput, setUrlInput] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
-  const [commandArmed, setCommandArmed] = useState(false);
   const [secretBookmarks, setSecretBookmarks] = useState<Bookmark[]>([]);
   const [secretLabel, setSecretLabel] = useState('');
   const [secretUrl, setSecretUrl] = useState('');
@@ -31,12 +31,12 @@ export default function SearchApp() {
 
   const searchRef = useRef<HTMLInputElement>(null);
   const labelRef = useRef<HTMLInputElement>(null);
+  const urlFieldRef = useRef<HTMLInputElement>(null);
   const secretLabelRef = useRef<HTMLInputElement>(null);
+  const secretUrlRef = useRef<HTMLInputElement>(null);
   const historyRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const bookmarkRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const secretRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const commandArmedRef = useRef(false);
-  const passwordBufferRef = useRef('');
 
   /** Wait one tick so a focus target exists after a view switch re-renders. */
   const focusLater = (getNode: () => HTMLElement | null | undefined) => {
@@ -44,11 +44,6 @@ export default function SearchApp() {
   };
 
   const flash = (text: string) => setMessage(text);
-
-  const setCommandArmedState = (armed: boolean) => {
-    commandArmedRef.current = armed;
-    setCommandArmed(armed);
-  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -210,8 +205,6 @@ export default function SearchApp() {
     setSecretBookmarks([]);
     setSecretLabel('');
     setSecretUrl('');
-    passwordBufferRef.current = '';
-    setCommandArmedState(false);
     setView('history');
   }, []);
 
@@ -340,96 +333,22 @@ export default function SearchApp() {
     }
   }, [lock]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const editing =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable === true;
-      const key = event.key;
+  const fields: KeyField[] = [
+    { ref: searchRef, value: query, setValue: setQuery },
+    { ref: labelRef, value: label, setValue: setLabel },
+    { ref: urlFieldRef, value: urlInput, setValue: setUrlInput },
+    { ref: secretLabelRef, value: secretLabel, setValue: setSecretLabel },
+    { ref: secretUrlRef, value: secretUrl, setValue: setSecretUrl },
+  ];
 
-      // Once a code is being typed, every digit is captured silently. In
-      // particular the second digit must never run a normal 1-5 shortcut.
-      if (passwordBufferRef.current.length > 0) {
-        if (/^\d$/.test(key)) {
-          event.preventDefault();
-          const next = passwordBufferRef.current + key;
-          passwordBufferRef.current = next;
-          if (next.length === SECRET_CODE.length) {
-            passwordBufferRef.current = '';
-            if (next === SECRET_CODE) unlock();
-          }
-          return;
-        }
-        passwordBufferRef.current = '';
-        if (key === 'Escape') return;
-      }
-
-      // 9 is unbound on purpose; it only starts the hidden code sequence.
-      if (key === '9' && (!editing || commandArmedRef.current)) {
-        event.preventDefault();
-        setCommandArmedState(false);
-        passwordBufferRef.current = '9';
-        return;
-      }
-
-      // Arm a one-shot command prefix. Needed while typing so digits stay usable
-      // as normal characters in a search query.
-      if (key === '*' || key === '#') {
-        event.preventDefault();
-        setCommandArmedState(true);
-        setMessage('Command: press 1-5');
-        return;
-      }
-
-      if (commandArmedRef.current) {
-        if (/^[1-5]$/.test(key)) {
-          event.preventDefault();
-          applyShortcut(Number(key));
-        }
-        setCommandArmedState(false);
-        return;
-      }
-
-      // Feature phones cannot always focus the buttons, so digits also work
-      // directly whenever a text field is not being edited.
-      if (/^[1-5]$/.test(key) && !editing) {
-        event.preventDefault();
-        applyShortcut(Number(key));
-        return;
-      }
-
-      // Undocumented: 0 silently leaves the hidden area and forgets its data.
-      if (key === '0' && view === 'secret') {
-        event.preventDefault();
-        lock();
-        return;
-      }
-
-      if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k') {
-        event.preventDefault();
-        if (view !== 'secret') goToHistoryRow(-1);
-        focusLater(() => searchRef.current);
-        return;
-      }
-
-      if (key === '/' && !editing) {
-        event.preventDefault();
-        if (view !== 'secret') goToHistoryRow(-1);
-        focusLater(() => searchRef.current);
-        return;
-      }
-
-      if (key === 'Escape') {
-        if (editing) (target as HTMLInputElement).blur();
-        if (commandArmedRef.current) setCommandArmedState(false);
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [applyShortcut, lock, unlock, view]);
+  const keyboard = useKeyController({
+    fields,
+    onShortcut: applyShortcut,
+    onCode: unlock,
+    onLock: lock,
+    isSecret: view === 'secret',
+    focusSearch: () => searchRef.current?.focus(),
+  });
 
   return (
     <main className="app">
@@ -454,6 +373,9 @@ export default function SearchApp() {
             </button>
           ))}
         </div>
+      </div>
+      <div className="mode-badge" aria-hidden="true">
+        {keyboard.mode === 'type' ? `T9 ${keyboard.lang.toUpperCase()}` : 'SEL'}
       </div>
 
       <form
@@ -482,7 +404,11 @@ export default function SearchApp() {
           }
           aria-label={engine === 'url' ? 'Website address' : 'Search query'}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            keyboard.onPlainChange(event.target.value);
+          }}
+          onFocus={() => keyboard.onFocusField(query)}
           onKeyDown={(event) => {
             if (
               view !== 'secret' &&
@@ -499,9 +425,32 @@ export default function SearchApp() {
         </button>
       </form>
 
-      <div className="hint">1-3 mode · 4/5 view · * + digit in field · / focus</div>
+      {keyboard.mode === 'type' && keyboard.digits && (
+        <div className="candidates" aria-label="Word suggestions">
+          {keyboard.candidates.length === 0 && (
+            <span className="candidate-empty">{keyboard.digits}</span>
+          )}
+          {keyboard.candidates.map((word, index) => (
+            <button
+              key={`${word}-${index}`}
+              type="button"
+              className={`candidate${keyboard.candidateIndex === index ? ' active' : ''}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => keyboard.pickCandidate(index)}
+            >
+              {word}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="hint">
+        {keyboard.mode === 'type'
+          ? '2-9 letters · 0 space · 1 del · # RU/EN · * select'
+          : '1-3 mode · 4/5 view · * type'}
+      </div>
       <div className="status" role="status" aria-live="polite">
-        {commandArmed ? 'Command: press 1-5' : loading ? 'Loading…' : message}
+        {loading ? 'Loading…' : message}
       </div>
 
       <div className="segment views" role="group" aria-label="Panel">
@@ -640,7 +589,11 @@ export default function SearchApp() {
                 placeholder="Name"
                 aria-label="Bookmark name"
                 value={label}
-                onChange={(event) => setLabel(event.target.value)}
+                onChange={(event) => {
+                  setLabel(event.target.value);
+                  keyboard.onPlainChange(event.target.value);
+                }}
+                onFocus={() => keyboard.onFocusField(label)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
@@ -650,13 +603,18 @@ export default function SearchApp() {
               />
               <div className="add-url-row">
                 <input
+                  ref={urlFieldRef}
                   className="add-input"
                   type="url"
                   inputMode="url"
                   placeholder="https://site.com"
                   aria-label="Bookmark address"
                   value={urlInput}
-                  onChange={(event) => setUrlInput(event.target.value)}
+                  onChange={(event) => {
+                    setUrlInput(event.target.value);
+                    keyboard.onPlainChange(event.target.value);
+                  }}
+                  onFocus={() => keyboard.onFocusField(urlInput)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
@@ -719,7 +677,11 @@ export default function SearchApp() {
                 placeholder="Name"
                 aria-label="Secret bookmark name"
                 value={secretLabel}
-                onChange={(event) => setSecretLabel(event.target.value)}
+                onChange={(event) => {
+                  setSecretLabel(event.target.value);
+                  keyboard.onPlainChange(event.target.value);
+                }}
+                onFocus={() => keyboard.onFocusField(secretLabel)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
@@ -729,13 +691,18 @@ export default function SearchApp() {
               />
               <div className="add-url-row">
                 <input
+                  ref={secretUrlRef}
                   className="add-input"
                   type="url"
                   inputMode="url"
                   placeholder="https://site.com"
                   aria-label="Secret bookmark address"
                   value={secretUrl}
-                  onChange={(event) => setSecretUrl(event.target.value)}
+                  onChange={(event) => {
+                    setSecretUrl(event.target.value);
+                    keyboard.onPlainChange(event.target.value);
+                  }}
+                  onFocus={() => keyboard.onFocusField(secretUrl)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();

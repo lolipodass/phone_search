@@ -50,6 +50,26 @@ Open http://localhost:3000.
 
 ## Keyboard
 
+Key handling is centralized in `hooks/useKeyController.ts`. There are two modes; `*` toggles between them. The small badge in the bottom-right corner shows the current mode and language.
+
+### T9 typing mode (default)
+
+Predictive text works in **every text field** (search, bookmark names, and URLs).
+
+| Key | Action |
+| --- | --- |
+| `2`-`9` | Letter keys. One press per letter; the best matching word is written into the focused field |
+| `0` | Commit the word and insert a space |
+| `1` | Backspace |
+| `#` | Switch English ↔ Russian |
+| `*` | Switch to selecting mode |
+
+Suggested words appear in a strip below the search field. Tab to a suggestion and press Enter to pick it. Words come from bundled ~5,000-word dictionaries for each language (`lib/dictionaries/`), ordered with common words first. Russian uses the keypad groups `2 абвг`, `3 деёжз`, `4 ийкл`, `5 мноп`, `6 рсту`, `7 фхцч`, `8 шщъы`, `9 ьэюя`; English uses the standard `abc`/`def`/… layout.
+
+Normal keyboard or touch typing still works in every field at any time — T9 does not lock the input.
+
+### Selecting mode
+
 | Key | Action |
 | --- | --- |
 | `1` | DuckDuckGo mode |
@@ -57,14 +77,11 @@ Open http://localhost:3000.
 | `3` | Direct URL mode |
 | `4` | History panel |
 | `5` | Links panel |
-| `*`, then a digit | Same shortcuts while a text field is focused (so numbers can still be typed in queries) |
-| `Tab` | Move through every control in order |
-| `/` or `Ctrl/Cmd + K` | Focus the search box |
-| `↑` / `↓` | Walk through history (or bookmark) rows |
-| `Enter` | Run a search, open a bookmark, or submit a form |
-| `Esc` | Blur the current input / cancel a pending `*` command |
+| `9` | Start the secret code |
+| `0` | Lock the secret area |
+| `*` | Switch back to T9 typing mode |
 
-Digits `1`-`5` work directly whenever focus is not in a text field. While typing a query, press `*` (or `#`) first to arm a one-shot command — the status line confirms it. The mode and panel selectors are plain buttons with visible number badges, so they also work by click/tap or Tab + Enter on feature phones. A skip link appears at the top when focused.
+The mode and panel selectors are also plain buttons with number badges, so they work by click/tap or Tab + Enter. `Tab` moves through controls, `↑`/`↓` walk history/bookmark rows, `Enter` activates, and `Esc` blurs the current field. The old `/` and `Ctrl/Cmd+K` shortcuts were removed because they do not work on feature phones.
 
 In the Links and secret panels the bookmark list comes **before** the add form in tab order, and arrow keys wrap around the list, since opening links is the common action. `5` focuses the first saved link (or the add form if the list is empty).
 
@@ -77,9 +94,8 @@ In the Links and secret panels the bookmark list comes **before** the add form i
 
 Nothing in the app advertises this feature — no button, label, or hint.
 
-- Type the 4-digit code (default `9241`) and the hidden panel opens as soon as the last digit is entered. The code must start with `9`, and `9` is not bound to any other action.
-- While the code is being entered, all digits are captured silently: pressing `2` after `9` will **not** switch to Google. A wrong code simply does nothing.
-- If focus is inside a text field, press `*` first, then the code, so the digits aren't typed into the field.
+- In **selecting mode** (press `*` once if you are in T9 mode), type the 4-digit code — default `9241`. The hidden panel opens on the last digit.
+- The code starts with `9`, which is unbound in selecting mode. While the code is being entered, every digit is captured silently: pressing `2` after `9` will **not** switch to Google. A wrong code simply does nothing.
 - Press `0` to lock again. The secret links are immediately dropped from memory, and switching to History or Links via `4`/`5` does the same.
 - Searching while unlocked **never writes to history**. Secret links live in their own table and every request to `/api/secret-bookmarks` must carry the code in an `x-secret-code` header.
 - Change the code with the `NEXT_PUBLIC_SECRET_CODE` build variable (keep it 4 digits starting with 9). Because a 4-digit code is short, treat this as hiding links from casual users, not strong security.
