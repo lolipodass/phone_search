@@ -20,6 +20,8 @@ interface Options {
   onLock: () => void;
   isSecret: boolean;
   onModeChange: (mode: Mode, activeKey: string) => void;
+  /** While true (the game is open) every key is left to the game's own handler. */
+  suspended?: boolean;
 }
 
 /**
@@ -33,7 +35,7 @@ interface Options {
  * * always toggles between the two modes.
  */
 export function useKeyController(options: Options) {
-  const { fields, onShortcut, onCode, onLock, isSecret, onModeChange } = options;
+  const { fields, onShortcut, onCode, onLock, isSecret, onModeChange, suspended = false } = options;
 
   const [mode, setModeState] = useState<Mode>('type');
   const [lang, setLangState] = useState<Lang>('en');
@@ -189,6 +191,7 @@ export function useKeyController(options: Options) {
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
+      if (suspended) return;
       const key = event.key;
 
       if (codeRef.current) {
@@ -218,7 +221,7 @@ export function useKeyController(options: Options) {
           codeRef.current = '9';
           return;
         }
-        if (/^[1-5]$/.test(key)) {
+        if (/^[1-6]$/.test(key)) {
           event.preventDefault();
           onShortcut(Number(key));
           return;
@@ -260,7 +263,7 @@ export function useKeyController(options: Options) {
         }
       }
     },
-    [backspace, commit, isSecret, onCode, onLock, onShortcut, pressDigit, toggleLang, toggleMode],
+    [backspace, commit, isSecret, onCode, onLock, onShortcut, pressDigit, suspended, toggleLang, toggleMode],
   );
 
   useEffect(() => {

@@ -1,0 +1,1187 @@
+import {
+  ACTS,
+  CLASS_BY_ID,
+  ENEMY_BY_ID,
+  EVENT_BY_ID,
+  EVENTS,
+  ITEM_BY_ID,
+  SKILL_BY_ID,
+  SKILLS,
+  UPGRADES,
+  upgradeCost,
+  CLASSES,
+  ITEMS,
+} from './data';
+import { actOf, genFloor, genGear, genShop, makeEnemy, minionPool } from './generate';
+import { chance, pick, shuffle } from './rng';
+import {
+  FLOORS,
+  GRID_H,
+  GRID_W,
+  MAX_HEAT,
+  MAX_ITEMS,
+  MAX_SKILLS,
+  type AffixId,
+  type Enemy,
+  type Gear,
+  type Intent,
+  type IntentKind,
+  type MetaState,
+  type Player,
+  type Pos,
+  type RunState,
+  type Tile,
+} from './types';
+
+const DIRS: Pos[] = [
+  { x: 0, y: -1 },
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+];
+
+export const dist = (a: Pos, b: Pos) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+const clone = <T>(value: T): T => structuredClone(value);
+
+export const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H;
+export const tileAt = (run: RunState, x: number, y: number): Tile =>
+  (inBounds(x, y) ? run.map[y][x] : '#') as Tile;
+
+function setTile(run: RunState, x: number, y: number, tile: Tile) {
+  const row = run.map[y];
+  run.map[y] = row.slice(0, x) + tile + row.slice(x + 1);
+}
+
+export const enemyAt = (run: RunState, x: number, y: number) =>
+  run.enemies.find((enemy) => enemy.x === x && enemy.y === y);
+
+const isPlayerAt = (run: RunState, x: number, y: number) =>
+  run.player.x === x && run.player.y === y;
+
+const isFree = (run: RunState, x: number, y: number) =>
+  inBounds(x, y) && tileAt(run, x, y) !== '#' && !enemyAt(run, x, y) && !isPlayerAt(run, x, y);
+
+const alive = (run: RunState, enemy: Enemy) => run.enemies.some((item) => item.uid === enemy.uid);
+
+export const nameOf = (enemy: Enemy) => ENEMY_BY_ID[enemy.id]?.name ?? enemy.id;
+
+function log(run: RunState, text: string) {
+  run.log.push(text);
+  if (run.log.length > 40) run.log.splice(0, run.log.length - 40);
+}
+
+/* ---------- player stats ---------- */
+
+export function affixTotal(player: Player, id: AffixId): number {
+  let total = 0;
+  for (const gear of Object.values(player.gear)) {
+    if (!gear) continue;
+    for (const affix of gear.affixes) if (affix.id === id) total += affix.value;
+  }
+  return total;
+}
+
+const gearSum = (player: Player, key: 'atk' | 'def' | 'hp') =>
+  Object.values(player.gear).reduce((sum, gear) => sum + (gear ? gear[key] : 0), 0);
+
+export const atkOf = (player: Player) =>
+  player.baseAtk + gearSum(player, 'atk') + player.buffAtk + player.floorAtk;
+export const defOf = (player: Player) => player.baseDef + gearSum(player, 'def');
+export const maxHpOf = (player: Player) => player.baseHp + gearSum(player, 'hp');
+export const xpNeed = (level: number) => 8 + level * 6;
+
+function healPlayer(run: RunState, amount: number) {
+  const player = run.player;
+  const before = player.hp;
+  player.hp = Math.min(maxHpOf(player), player.hp + Math.max(0, Math.round(amount)));
+  if (player.hp > before) log(run, `+${player.hp - before} HP.`);
+}
+
+/* ---------- new run ---------- */
+
+export function newMeta(): MetaState {
+  return {
+    echoes: 0,
+    runs: 0,
+    wins: 0,
+    bestFloor: 0,
+    heatUnlocked: 0,
+    upgrades: {},
+    classes: ['wanderer', 'knight', 'rogue'],
+    codex: [],
+    endings: [],
+    totalKills: 0,
+    totalSpares: 0,
+    lastHeat: 0,
+  };
+}
+
+export function newRun(meta: MetaState, classId: string, heat: number, seed: number): RunState {
+  const cls = CLASS_BY_ID[classId] ?? CLASS_BY_ID.wanderer;
+  const up = (id: string) => meta.upgrades[id] ?? 0;
+  const baseHp = cls.hp + up('vitality') * 3;
+  const run: RunState = {
+    seed,
+    rng: seed,
+    heat,
+    floor: 1,
+    turn: 1,
+    map: [],
+    player: {
+      x: 0,
+      y: 0,
+      hp: baseHp,
+      baseHp,
+      baseAtk: cls.atk + up('might'),
+      baseDef: cls.def + up('aegis'),
+      ap: cls.ap,
+      maxAp: cls.ap,
+      xp: 0,
+      level: 1,
+      gold: 10 + up('purse') * 15,
+      classId: cls.id,
+      skills: cls.skills.map((id) => ({ id, cd: 0 })),
+      items: [...cls.items, ...Array.from({ length: up('satchel') }, () => 'potion')].slice(0, MAX_ITEMS),
+      gear: { weapon: null, armor: null, charm: null },
+      guard: false,
+      shield: 0,
+      buffAtk: 0,
+      floorAtk: 0,
+    },
+    enemies: [],
+    nextUid: 1,
+    log: [],
+    phase: 'explore',
+    cleared: false,
+    kills: 0,
+    spares: 0,
+    fallen: 0,
+    bossKills: 0,
+    bossSpares: 0,
+    pendingLevels: 0,
+    offers: [],
+    chest: null,
+    shop: [],
+    eventId: null,
+    seen: [],
+    ending: null,
+    mods: { xp: up('insight') * 0.1, trust: up('diplomat') * 0.1, lucky: up('lucky') },
+  };
+  if (up('tutor')) {
+    const extra = shuffle(run, SKILLS).find((skill) => !cls.skills.includes(skill.id));
+    if (extra) run.player.skills.push({ id: extra.id, cd: 0 });
+  }
+  run.player.gear.weapon = genGear(run, 0, 'weapon');
+  log(run, `A ${cls.name} enters the stair. Heat ${heat}.`);
+  enterFloor(run);
+  return run;
+}
+
+function enterFloor(run: RunState) {
+  genFloor(run);
+  run.cleared = run.enemies.length === 0;
+  const player = run.player;
+  player.floorAtk = 0;
+  player.ap = player.maxAp;
+  player.guard = false;
+  player.shield = 0;
+  player.buffAtk = 0;
+  if (run.floor % 5 === 1) {
+    const act = ACTS[actOf(run.floor) - 1];
+    log(run, `Act ${actOf(run.floor)}: ${act.name}. ${act.blurb}`);
+  }
+  if (run.floor % 5 === 0) {
+    const boss = run.enemies.find((enemy) => enemy.boss);
+    if (boss) log(run, `${nameOf(boss)} blocks the way.`);
+  } else {
+    log(run, `Floor ${run.floor}.`);
+  }
+  planIntents(run);
+}
+
+/* ---------- damage, defeat, xp ---------- */
+
+function die(run: RunState) {
+  run.player.hp = 0;
+  run.phase = 'dead';
+  log(run, 'You fall. The Echo takes note.');
+}
+
+function hurtPlayer(run: RunState, raw: number, source?: Enemy, pierce = false) {
+  if (run.phase === 'dead') return;
+  const player = run.player;
+  let damage = pierce ? raw : Math.max(1, raw - defOf(player));
+  if (player.guard) damage = Math.ceil(damage / 2);
+  if (player.shield > 0) {
+    const absorbed = Math.min(player.shield, damage);
+    player.shield -= absorbed;
+    damage -= absorbed;
+  }
+  player.hp -= damage;
+  log(run, `${source ? nameOf(source) : 'Hazard'} hits you for ${damage}.`);
+  const thorns = affixTotal(player, 'thorns');
+  if (source && thorns > 0 && alive(run, source)) hurtEnemy(run, source, thorns, true);
+  if (player.hp <= 0) die(run);
+}
+
+function gainXp(run: RunState, amount: number) {
+  const player = run.player;
+  const gained = Math.round(amount * (1 + run.mods.xp + affixTotal(player, 'wisdom') / 100));
+  player.xp = Math.max(0, player.xp + gained);
+  while (player.xp >= xpNeed(player.level)) {
+    player.xp -= xpNeed(player.level);
+    player.level++;
+    run.pendingLevels++;
+    log(run, `Level ${player.level}!`);
+  }
+}
+
+type Outcome = 'kill' | 'spare' | 'fallen';
+
+function resolve(run: RunState, enemy: Enemy, outcome: Outcome) {
+  const def = ENEMY_BY_ID[enemy.id];
+  run.enemies = run.enemies.filter((item) => item.uid !== enemy.uid);
+  const greed = 1 + affixTotal(run.player, 'greed') / 100;
+  if (outcome === 'spare') {
+    run.player.gold += Math.round(def.gold * greed);
+    gainXp(run, Math.ceil(def.xp * 0.7));
+    if (enemy.boss) run.bossSpares++;
+    else run.spares++;
+    log(run, def.spare);
+  } else {
+    run.player.gold += Math.round(def.gold * greed * (outcome === 'fallen' ? 0.5 : 1));
+    gainXp(run, def.xp);
+    if (outcome === 'fallen') {
+      run.fallen++;
+      log(run, `${def.name} is struck down by its own side.`);
+    } else {
+      if (enemy.boss) run.bossKills++;
+      else run.kills++;
+      log(run, `${def.name} is destroyed.`);
+    }
+  }
+
+  if (enemy.boss) {
+    if (run.enemies.length) log(run, 'The rest scatter.');
+    run.enemies = [];
+    if (run.floor >= FLOORS) {
+      finishRun(run);
+      return;
+    }
+    healPlayer(run, maxHpOf(run.player) * 0.25);
+  }
+  if (!run.enemies.length && !run.cleared) {
+    run.cleared = true;
+    log(run, 'The stairs unseal. Walk to > and press Enter.');
+  }
+}
+
+function finishRun(run: RunState) {
+  const kills = run.kills + run.bossKills;
+  const spares = run.spares + run.bossSpares;
+  let ending = 'balanced';
+  if (kills === 0) ending = 'pacifist';
+  else if (spares === 0 && kills >= 15) ending = 'hollow';
+  else if (spares >= kills * 2) ending = 'gentle';
+  else if (kills >= spares * 2) ending = 'cruel';
+  run.ending = ending;
+  run.phase = 'ending';
+}
+
+function hurtEnemy(run: RunState, enemy: Enemy, amount: number, byPlayer: boolean): number {
+  if (!alive(run, enemy) || amount <= 0) return 0;
+  let damage = Math.round(amount);
+  if (enemy.marked) {
+    damage *= 2;
+    enemy.marked = false;
+  }
+  enemy.hp -= damage;
+  if (byPlayer) enemy.trust = Math.max(0, enemy.trust - 15);
+  if (enemy.hp <= 0) resolve(run, enemy, byPlayer ? 'kill' : 'fallen');
+  return damage;
+}
+
+function addTrust(run: RunState, enemy: Enemy, amount: number) {
+  if (!alive(run, enemy)) return;
+  const before = enemy.trust;
+  const scaled =
+    amount > 0
+      ? Math.round(amount * (1 + run.mods.trust + affixTotal(run.player, 'calm') / 100))
+      : amount;
+  enemy.trust = Math.max(0, Math.min(100, enemy.trust + scaled));
+  if (amount < 0 && !enemy.angry) {
+    enemy.angry = true;
+    enemy.atk += 1;
+    log(run, `${nameOf(enemy)} is angry! ATK +1.`);
+  }
+  if (before < 100 && enemy.trust >= 100) {
+    enemy.intent = null;
+    log(run, `${nameOf(enemy)} lowers its guard. MERCY now spares it.`);
+  }
+}
+
+/** Moving an enemy drags its telegraphed attack with it, like Into the Breach. */
+function moveEnemy(run: RunState, enemy: Enemy, x: number, y: number) {
+  const dx = x - enemy.x;
+  const dy = y - enemy.y;
+  enemy.x = x;
+  enemy.y = y;
+  if (enemy.intent && enemy.intent.tiles.length) {
+    enemy.intent.tiles = enemy.intent.tiles
+      .map((tile) => ({ x: tile.x + dx, y: tile.y + dy }))
+      .filter((tile) => inBounds(tile.x, tile.y) && tileAt(run, tile.x, tile.y) !== '#');
+  }
+}
+
+function pushEnemy(run: RunState, enemy: Enemy, dx: number, dy: number, steps: number) {
+  for (let i = 0; i < steps && alive(run, enemy); i++) {
+    const x = enemy.x + dx;
+    const y = enemy.y + dy;
+    if (!inBounds(x, y) || tileAt(run, x, y) === '#') {
+      log(run, `${nameOf(enemy)} slams into a wall.`);
+      hurtEnemy(run, enemy, 1, true);
+      return;
+    }
+    const other = enemyAt(run, x, y);
+    if (other) {
+      log(run, `${nameOf(enemy)} crashes into ${nameOf(other)}.`);
+      hurtEnemy(run, enemy, 1, true);
+      hurtEnemy(run, other, 1, true);
+      return;
+    }
+    if (isPlayerAt(run, x, y)) return;
+    moveEnemy(run, enemy, x, y);
+  }
+  if (alive(run, enemy) && tileAt(run, enemy.x, enemy.y) === '~') {
+    log(run, `${nameOf(enemy)} lands on spikes.`);
+    hurtEnemy(run, enemy, 2, true);
+  }
+}
+
+function playerHit(run: RunState, enemy: Enemy, mult: number): number {
+  if (!alive(run, enemy)) return 0;
+  const player = run.player;
+  let damage = Math.max(1, Math.round(atkOf(player) * mult));
+  if (chance(run, affixTotal(player, 'crit') / 100)) {
+    damage *= 2;
+    log(run, 'Critical!');
+  }
+  const name = nameOf(enemy);
+  const dealt = hurtEnemy(run, enemy, damage, true);
+  if (alive(run, enemy)) log(run, `You hit ${name} for ${dealt}.`);
+  const steal = affixTotal(player, 'lifesteal');
+  if (steal > 0 && dealt > 0) player.hp = Math.min(maxHpOf(player), player.hp + steal);
+  return dealt;
+}
+
+const sign = (value: number) => (value > 0 ? 1 : value < 0 ? -1 : 0);
+
+/* ---------- enemy AI ---------- */
+
+function lineClear(run: RunState, from: Pos, to: Pos): boolean {
+  const dx = sign(to.x - from.x);
+  const dy = sign(to.y - from.y);
+  let x = from.x + dx;
+  let y = from.y + dy;
+  while (x !== to.x || y !== to.y) {
+    if (tileAt(run, x, y) === '#') return false;
+    x += dx;
+    y += dy;
+  }
+  return true;
+}
+
+function aligned(run: RunState, from: Pos, target: Pos, range: number): boolean {
+  if (from.x !== target.x && from.y !== target.y) return false;
+  if (dist(from, target) > range || dist(from, target) === 0) return false;
+  return lineClear(run, from, target);
+}
+
+function bfsStep(run: RunState, enemy: Enemy, goal: (pos: Pos) => boolean, avoidSpikes: boolean): Pos | null {
+  const start = { x: enemy.x, y: enemy.y };
+  const key = (pos: Pos) => `${pos.x},${pos.y}`;
+  const parents = new Map<string, Pos | null>([[key(start), null]]);
+  const queue = [start];
+  while (queue.length) {
+    const current = queue.shift()!;
+    if (goal(current) && (current.x !== start.x || current.y !== start.y)) {
+      let step = current;
+      let parent = parents.get(key(step));
+      while (parent && (parent.x !== start.x || parent.y !== start.y)) {
+        step = parent;
+        parent = parents.get(key(step));
+      }
+      return step;
+    }
+    for (const dir of DIRS) {
+      const next = { x: current.x + dir.x, y: current.y + dir.y };
+      if (parents.has(key(next)) || !isFree(run, next.x, next.y)) continue;
+      if (avoidSpikes && tileAt(run, next.x, next.y) === '~') continue;
+      parents.set(key(next), current);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
+function approach(run: RunState, enemy: Enemy, goal: (pos: Pos) => boolean) {
+  const step = bfsStep(run, enemy, goal, true) ?? bfsStep(run, enemy, goal, false);
+  if (step) moveEnemy(run, enemy, step.x, step.y);
+}
+
+function pickPattern(run: RunState, enemy: Enemy): IntentKind {
+  const def = ENEMY_BY_ID[enemy.id];
+  let kind = def.patterns[(run.turn + enemy.uid) % def.patterns.length];
+  if (kind === 'heal' && !run.enemies.some((item) => item.hp < item.maxHp)) {
+    kind = def.patterns.find((item) => item !== 'heal') ?? 'strike';
+  }
+  if (kind === 'summon' && run.enemies.length >= 5) kind = 'line';
+  return kind;
+}
+
+function planOne(run: RunState, enemy: Enemy) {
+  const def = ENEMY_BY_ID[enemy.id];
+  const player = run.player;
+  const kind = pickPattern(run, enemy);
+  const range = def.range;
+
+  for (let step = 0; step < def.speed; step++) {
+    const d = dist(enemy, player);
+    if (kind === 'heal' || kind === 'summon') break;
+    if (kind === 'strike') {
+      if (d <= 1) break;
+      approach(run, enemy, (pos) => dist(pos, player) === 1);
+    } else if (kind === 'burst') {
+      if (d <= 2) break;
+      approach(run, enemy, (pos) => dist(pos, player) <= 2);
+    } else if (kind === 'shot') {
+      if (d <= range) break;
+      approach(run, enemy, (pos) => dist(pos, player) <= range);
+    } else if (kind === 'line') {
+      if (aligned(run, enemy, player, range)) break;
+      approach(run, enemy, (pos) => aligned(run, pos, player, range));
+    }
+  }
+
+  const d = dist(enemy, player);
+  let intent: Intent | null = null;
+  if (kind === 'heal') intent = { kind, tiles: [], dmg: 3 + Math.floor(run.floor / 3) };
+  else if (kind === 'summon') intent = { kind, tiles: [], dmg: 0 };
+  else if (kind === 'strike' && d === 1) intent = { kind, tiles: [{ x: player.x, y: player.y }], dmg: enemy.atk };
+  else if (kind === 'shot' && d <= range) {
+    intent = { kind, tiles: [{ x: player.x, y: player.y }], dmg: Math.max(1, enemy.atk - 1) };
+  } else if (kind === 'burst' && d <= 2) {
+    const tiles: Pos[] = [{ x: player.x, y: player.y }];
+    const around = enemy.boss
+      ? [...DIRS, { x: 1, y: 1 }, { x: -1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: -1 }]
+      : DIRS;
+    for (const dir of around) tiles.push({ x: player.x + dir.x, y: player.y + dir.y });
+    intent = {
+      kind,
+      tiles: tiles.filter(
+        (tile) =>
+          inBounds(tile.x, tile.y) &&
+          tileAt(run, tile.x, tile.y) !== '#' &&
+          (tile.x !== enemy.x || tile.y !== enemy.y),
+      ),
+      dmg: Math.max(1, Math.ceil(enemy.atk * 0.8)),
+    };
+  } else if (kind === 'line' && aligned(run, enemy, player, range)) {
+    const dx = sign(player.x - enemy.x);
+    const dy = sign(player.y - enemy.y);
+    const tiles: Pos[] = [];
+    let x = enemy.x + dx;
+    let y = enemy.y + dy;
+    for (let i = 0; i < range && inBounds(x, y) && tileAt(run, x, y) !== '#'; i++) {
+      tiles.push({ x, y });
+      x += dx;
+      y += dy;
+    }
+    intent = { kind, tiles, dmg: enemy.atk };
+  }
+  enemy.intent = intent;
+}
+
+function planIntents(run: RunState) {
+  for (const enemy of run.enemies) {
+    if (enemy.stun > 0) {
+      enemy.stun--;
+      enemy.intent = null;
+      continue;
+    }
+    if (enemy.trust >= 100) {
+      enemy.intent = null;
+      continue;
+    }
+    planOne(run, enemy);
+  }
+}
+
+function executeIntents(run: RunState) {
+  for (const enemy of [...run.enemies]) {
+    if (!alive(run, enemy) || !enemy.intent) continue;
+    const intent = enemy.intent;
+    enemy.intent = null;
+    if (intent.kind === 'heal') {
+      const target = [...run.enemies].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      if (target && target.hp < target.maxHp) {
+        target.hp = Math.min(target.maxHp, target.hp + intent.dmg);
+        log(run, `${nameOf(enemy)} mends ${nameOf(target)}.`);
+      }
+      continue;
+    }
+    if (intent.kind === 'summon') {
+      const spot = DIRS.map((dir) => ({ x: enemy.x + dir.x, y: enemy.y + dir.y })).find((pos) =>
+        isFree(run, pos.x, pos.y),
+      );
+      if (spot && run.enemies.length < 5) {
+        const minion = makeEnemy(run, pick(run, minionPool(run.floor)), spot.x, spot.y);
+        run.enemies.push(minion);
+        if (!run.seen.includes(minion.id)) run.seen.push(minion.id);
+        log(run, `${nameOf(enemy)} calls a ${nameOf(minion)}.`);
+      }
+      continue;
+    }
+    for (const tile of intent.tiles) {
+      if (isPlayerAt(run, tile.x, tile.y)) hurtPlayer(run, intent.dmg, enemy);
+      const other = enemyAt(run, tile.x, tile.y);
+      if (other && other.uid !== enemy.uid) {
+        log(run, `${nameOf(enemy)} hits ${nameOf(other)}!`);
+        hurtEnemy(run, other, intent.dmg, false);
+      }
+      if (run.phase === 'dead' || run.phase === 'ending') return;
+    }
+  }
+}
+
+function endTurn(run: RunState) {
+  executeIntents(run);
+  if (run.phase === 'dead' || run.phase === 'ending') return;
+  planIntents(run);
+  const player = run.player;
+  player.ap = player.maxAp;
+  player.guard = false;
+  player.shield = 0;
+  player.buffAtk = 0;
+  for (const skill of player.skills) skill.cd = Math.max(0, skill.cd - 1);
+  const regen = affixTotal(player, 'regen');
+  if (regen) player.hp = Math.min(maxHpOf(player), player.hp + regen);
+  run.turn++;
+}
+
+function openLevelUp(run: RunState) {
+  const player = run.player;
+  const owned = new Set(player.skills.map((skill) => skill.id));
+  const pool: string[] = ['hp', 'atk', 'def', 'heal', 'gold'];
+  if (player.skills.length < MAX_SKILLS) {
+    for (const skill of shuffle(run, SKILLS.filter((item) => !owned.has(item.id))).slice(0, 3)) {
+      pool.push(`skill:${skill.id}`);
+    }
+  }
+  pool.push(`item:${pick(run, ITEMS.filter((item) => item.id !== 'letter')).id}`);
+  const cls = CLASS_BY_ID[player.classId];
+  if (player.level >= 6 && player.maxAp <= cls.ap) pool.push('ap');
+  run.offers = shuffle(run, pool).slice(0, 3);
+  run.phase = 'levelup';
+}
+
+/** After every action: open pending level-ups, then end the turn when AP runs out. */
+function settle(run: RunState): RunState {
+  if (run.phase === 'explore' && run.pendingLevels > 0) openLevelUp(run);
+  if (run.phase === 'explore' && run.player.ap <= 0) endTurn(run);
+  if (run.phase === 'explore' && run.pendingLevels > 0) openLevelUp(run);
+  return run;
+}
+
+function spend(run: RunState, ap: number) {
+  run.player.ap -= ap;
+}
+
+/* ---------- player actions ---------- */
+
+export function attack(source: RunState, uid: number): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  const enemy = run.enemies.find((item) => item.uid === uid);
+  if (!enemy || dist(enemy, run.player) !== 1) {
+    log(run, 'Attack needs an adjacent foe.');
+    return run;
+  }
+  const dx = sign(enemy.x - run.player.x);
+  const dy = sign(enemy.y - run.player.y);
+  playerHit(run, enemy, 1);
+  if (alive(run, enemy)) pushEnemy(run, enemy, dx, dy, 1);
+  spend(run, 1);
+  return settle(run);
+}
+
+function onEnterTile(run: RunState) {
+  const { x, y } = run.player;
+  const tile = tileAt(run, x, y);
+  if (tile === '~') {
+    log(run, 'Spikes!');
+    hurtPlayer(run, 2, undefined, true);
+  } else if (tile === '$') {
+    setTile(run, x, y, '.');
+    run.chest = genGear(run);
+    run.phase = 'chest';
+  } else if (tile === '+') {
+    setTile(run, x, y, '.');
+    run.phase = 'campfire';
+  } else if (tile === 'S') {
+    setTile(run, x, y, '.');
+    run.shop = genShop(run);
+    run.phase = 'shop';
+  } else if (tile === '?') {
+    setTile(run, x, y, '.');
+    run.eventId = pick(run, EVENTS).id;
+    run.phase = 'event';
+  } else if (tile === '>') {
+    log(run, run.cleared ? 'Stairs. Press Enter to descend.' : 'Sealed. Defeat or spare every foe.');
+  }
+}
+
+export function move(source: RunState, dx: number, dy: number): RunState {
+  if (source.phase !== 'explore') return source;
+  const x = source.player.x + dx;
+  const y = source.player.y + dy;
+  if (!inBounds(x, y) || tileAt(source, x, y) === '#') return source;
+  const enemy = enemyAt(source, x, y);
+  if (enemy) return attack(source, enemy.uid);
+  const run = clone(source);
+  run.player.x = x;
+  run.player.y = y;
+  spend(run, 1);
+  onEnterTile(run);
+  return settle(run);
+}
+
+export function descend(source: RunState): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  const { x, y } = run.player;
+  if (tileAt(run, x, y) !== '>') {
+    log(run, 'Find the stairs (>) first.');
+    return run;
+  }
+  if (!run.cleared) {
+    log(run, 'Sealed. Defeat or spare every foe.');
+    return run;
+  }
+  run.floor++;
+  if (run.floor % 5 === 1) healPlayer(run, maxHpOf(run.player) * 0.3);
+  enterFloor(run);
+  return run;
+}
+
+export function guard(source: RunState): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  run.player.guard = true;
+  run.player.ap = 0;
+  log(run, 'You brace. Damage halved until your next turn.');
+  return settle(run);
+}
+
+export function wait(source: RunState): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  run.player.ap = 0;
+  return settle(run);
+}
+
+const reachOf = (player: Player) => affixTotal(player, 'reach');
+
+export function enemiesInRange(run: RunState, range: number): Enemy[] {
+  return run.enemies
+    .filter((enemy) => dist(enemy, run.player) <= range)
+    .sort((a, b) => dist(a, run.player) - dist(b, run.player) || a.y - b.y || a.x - b.x);
+}
+
+export function skillRange(run: RunState, skillId: string): number {
+  const def = SKILL_BY_ID[skillId];
+  return def.target === 'self' ? 0 : def.range + (def.range > 1 ? reachOf(run.player) : 0);
+}
+
+export function useSkill(source: RunState, slotIndex: number, uid?: number): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  const player = run.player;
+  const slot = player.skills[slotIndex];
+  if (!slot) return source;
+  const def = SKILL_BY_ID[slot.id];
+  if (slot.cd > 0) {
+    log(run, `${def.name} recharges in ${slot.cd}.`);
+    return run;
+  }
+
+  if (def.target === 'self') {
+    if (def.heal) healPlayer(run, maxHpOf(player) * def.heal);
+    if (def.shield) player.shield += def.shield;
+    if (def.buff) player.buffAtk += def.buff;
+    if (def.ap) player.ap += def.ap;
+    if (def.allAdjacent) {
+      const targets = run.enemies.filter((enemy) => dist(enemy, player) === 1);
+      if (!targets.length) log(run, 'Nothing adjacent.');
+      for (const enemy of targets) playerHit(run, enemy, def.dmg ?? 1);
+    }
+    if (def.radius) {
+      for (const enemy of run.enemies.filter((item) => dist(item, player) <= def.radius!)) {
+        if (def.dmg) {
+          playerHit(run, enemy, def.dmg);
+          if (def.push && alive(run, enemy)) {
+            pushEnemy(run, enemy, sign(enemy.x - player.x), sign(enemy.y - player.y), def.push);
+          }
+        }
+        if (def.trust) addTrust(run, enemy, def.trust);
+      }
+    }
+    log(run, `${def.name}.`);
+  } else {
+    const enemy = run.enemies.find((item) => item.uid === uid);
+    if (!enemy || dist(enemy, player) > skillRange(run, slot.id)) {
+      log(run, 'Out of range.');
+      return run;
+    }
+    if (def.lunge) {
+      const spot = DIRS.map((dir) => ({ x: enemy.x + dir.x, y: enemy.y + dir.y }))
+        .filter((pos) => isFree(run, pos.x, pos.y) && ['.', '>'].includes(tileAt(run, pos.x, pos.y)))
+        .sort((a, b) => dist(a, player) - dist(b, player))[0];
+      if (!spot && dist(enemy, player) !== 1) {
+        log(run, 'No room to land.');
+        return run;
+      }
+      if (spot && dist(enemy, player) !== 1) {
+        player.x = spot.x;
+        player.y = spot.y;
+      }
+    }
+    if (def.swap) {
+      const from = { x: player.x, y: player.y };
+      player.x = enemy.x;
+      player.y = enemy.y;
+      moveEnemy(run, enemy, from.x, from.y);
+      if (tileAt(run, player.x, player.y) === '~') hurtPlayer(run, 2, undefined, true);
+    }
+    if (def.pull) {
+      for (let i = 0; i < 6 && dist(enemy, player) > 1; i++) {
+        const dx = Math.abs(player.x - enemy.x) >= Math.abs(player.y - enemy.y) ? sign(player.x - enemy.x) : 0;
+        const dy = dx === 0 ? sign(player.y - enemy.y) : 0;
+        if (!isFree(run, enemy.x + dx, enemy.y + dy)) break;
+        moveEnemy(run, enemy, enemy.x + dx, enemy.y + dy);
+      }
+    }
+    if (def.mark) {
+      enemy.marked = true;
+      log(run, `${nameOf(enemy)} is exposed.`);
+    }
+    if (def.dmg) {
+      const mult = def.execute && enemy.hp <= enemy.maxHp / 2 ? def.dmg * 3 : def.dmg;
+      const neighbors = def.aoe ? run.enemies.filter((item) => item.uid !== enemy.uid && dist(item, enemy) === 1) : [];
+      for (let hit = 0; hit < (def.hits ?? 1); hit++) {
+        const dealt = playerHit(run, enemy, mult);
+        if (def.lifesteal) healPlayer(run, dealt);
+      }
+      for (const other of neighbors) playerHit(run, other, def.dmg);
+    }
+    if (def.push && alive(run, enemy)) {
+      pushEnemy(run, enemy, sign(enemy.x - player.x), sign(enemy.y - player.y), def.push);
+    }
+    if ((def.stun || def.cancelIntent) && alive(run, enemy)) {
+      enemy.intent = null;
+      if (def.stun) enemy.stun = 1;
+      log(run, `${nameOf(enemy)} ${def.stun ? 'is stunned' : 'calms'}.`);
+    }
+    if (def.trust && alive(run, enemy)) addTrust(run, enemy, def.trust);
+    if (!def.dmg && !def.mark && !def.stun && !def.cancelIntent) log(run, `${def.name}.`);
+  }
+  slot.cd = def.cd;
+  spend(run, 1);
+  return settle(run);
+}
+
+export function itemRange(itemId: string): number {
+  return ITEM_BY_ID[itemId]?.range ?? 0;
+}
+
+export function useItem(source: RunState, index: number, uid?: number): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  const player = run.player;
+  const itemId = player.items[index];
+  const def = ITEM_BY_ID[itemId];
+  if (!def) return source;
+  const enemy = run.enemies.find((item) => item.uid === uid);
+  if (def.target === 'enemy' && (!enemy || dist(enemy, player) > def.range)) {
+    log(run, 'Out of range.');
+    return run;
+  }
+
+  switch (itemId) {
+    case 'potion':
+      healPlayer(run, 10);
+      break;
+    case 'elixir':
+      healPlayer(run, maxHpOf(player));
+      break;
+    case 'bomb': {
+      const targets = run.enemies.filter((item) => dist(item, enemy!) <= 1);
+      log(run, 'Boom!');
+      for (const target of targets) hurtEnemy(run, target, 5, true);
+      break;
+    }
+    case 'smoke':
+      for (const item of run.enemies) item.intent = null;
+      log(run, 'Smoke fills the room. Every attack is lost.');
+      break;
+    case 'tea':
+      log(run, `${nameOf(enemy!)} sips the tea.`);
+      addTrust(run, enemy!, 45);
+      break;
+    case 'whetstone':
+      player.floorAtk += 2;
+      log(run, 'Your weapon gleams. +2 ATK this floor.');
+      break;
+    case 'scroll':
+      player.shield += 8;
+      log(run, '+8 shield.');
+      break;
+    case 'powder':
+      enemy!.intent = null;
+      enemy!.stun = 1;
+      log(run, `${nameOf(enemy!)} is stunned.`);
+      break;
+    case 'phase': {
+      const danger = dangerSet(run);
+      const spots: Pos[] = [];
+      for (let y = 0; y < GRID_H; y++) {
+        for (let x = 0; x < GRID_W; x++) {
+          if (isFree(run, x, y) && tileAt(run, x, y) === '.' && !danger.has(`${x},${y}`)) spots.push({ x, y });
+        }
+      }
+      if (spots.length) {
+        const spot = pick(run, spots);
+        player.x = spot.x;
+        player.y = spot.y;
+        log(run, 'You blink to safety.');
+      }
+      break;
+    }
+    case 'letter':
+      if (enemy!.boss) {
+        log(run, `${nameOf(enemy!)} reads it, moved but proud.`);
+        addTrust(run, enemy!, 25);
+      } else {
+        addTrust(run, enemy!, 100);
+      }
+      break;
+  }
+  player.items.splice(index, 1);
+  spend(run, 1);
+  return settle(run);
+}
+
+export function check(source: RunState, uid: number): RunState {
+  const run = clone(source);
+  const enemy = run.enemies.find((item) => item.uid === uid);
+  if (!enemy) return source;
+  const def = ENEMY_BY_ID[enemy.id];
+  const best = [...def.acts].sort((a, b) => b.trust - a.trust)[0];
+  log(run, `${def.name}: HP ${enemy.hp}/${enemy.maxHp} ATK ${enemy.atk}. ${def.lore} Seems to like "${best.label}".`);
+  return run;
+}
+
+export function act(source: RunState, uid: number, option: number): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  const enemy = run.enemies.find((item) => item.uid === uid);
+  if (!enemy) return source;
+  if (dist(enemy, run.player) > 5) {
+    log(run, 'Too far to talk.');
+    return run;
+  }
+  const choice = ENEMY_BY_ID[enemy.id].acts[option];
+  if (!choice) return source;
+  const repeat = enemy.actsUsed.includes(option);
+  const amount = repeat && choice.trust > 0 ? Math.round(choice.trust / 2) : choice.trust;
+  if (!repeat) enemy.actsUsed.push(option);
+  log(run, `${choice.label}. ${choice.text}${repeat && choice.trust > 0 ? ' (less effective)' : ''}`);
+  addTrust(run, enemy, enemy.boss && amount > 0 ? Math.round(amount * 0.8) : amount);
+  spend(run, 1);
+  return settle(run);
+}
+
+export function canSpare(enemy: Enemy): boolean {
+  return enemy.trust >= 100 || (!enemy.boss && enemy.hp <= enemy.maxHp * 0.25 && enemy.trust >= 40);
+}
+
+export function mercy(source: RunState, uid: number): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  const enemy = run.enemies.find((item) => item.uid === uid);
+  if (!enemy) return source;
+  if (canSpare(enemy)) {
+    resolve(run, enemy, 'spare');
+  } else {
+    log(run, `${nameOf(enemy)} won't accept mercy yet (trust ${enemy.trust}%).`);
+    addTrust(run, enemy, 5);
+  }
+  spend(run, 1);
+  return settle(run);
+}
+
+/* ---------- menus between turns ---------- */
+
+export function offerLabel(code: string): string {
+  if (code === 'hp') return '+4 Max HP';
+  if (code === 'atk') return '+1 ATK';
+  if (code === 'def') return '+1 DEF';
+  if (code === 'heal') return 'Full heal';
+  if (code === 'gold') return '+30 gold';
+  if (code === 'ap') return '+1 AP every turn';
+  const [kind, id] = code.split(':');
+  if (kind === 'skill') return `Learn ${SKILL_BY_ID[id].name}: ${SKILL_BY_ID[id].desc}`;
+  if (kind === 'item') return `Take ${ITEM_BY_ID[id].name}: ${ITEM_BY_ID[id].desc}`;
+  return code;
+}
+
+export function chooseLevel(source: RunState, index: number): RunState {
+  if (source.phase !== 'levelup') return source;
+  const run = clone(source);
+  const player = run.player;
+  const code = run.offers[index];
+  if (!code) return source;
+  if (code === 'hp') {
+    player.baseHp += 4;
+    player.hp += 4;
+  } else if (code === 'atk') player.baseAtk += 1;
+  else if (code === 'def') player.baseDef += 1;
+  else if (code === 'heal') player.hp = maxHpOf(player);
+  else if (code === 'gold') player.gold += 30;
+  else if (code === 'ap') {
+    player.maxAp += 1;
+    player.ap += 1;
+  } else if (code.startsWith('skill:')) player.skills.push({ id: code.slice(6), cd: 0 });
+  else if (code.startsWith('item:') && player.items.length < MAX_ITEMS) player.items.push(code.slice(5));
+  log(run, offerLabel(code));
+  run.pendingLevels--;
+  run.offers = [];
+  run.phase = 'explore';
+  return settle(run);
+}
+
+export const gearValue = (gear: Gear) => 6 + gear.rarity * 8 + gear.atk * 2 + gear.def * 3;
+
+function equip(run: RunState, gear: Gear) {
+  const player = run.player;
+  const old = player.gear[gear.slot];
+  const before = maxHpOf(player);
+  player.gear[gear.slot] = gear;
+  const after = maxHpOf(player);
+  player.hp = Math.max(1, Math.min(after, player.hp + Math.max(0, after - before)));
+  if (old) {
+    const value = gearValue(old);
+    player.gold += value;
+    log(run, `Equipped ${gear.name}. Sold ${old.name} for ${value}g.`);
+  } else {
+    log(run, `Equipped ${gear.name}.`);
+  }
+}
+
+export function takeChest(source: RunState, take: boolean): RunState {
+  if (source.phase !== 'chest' || !source.chest) return source;
+  const run = clone(source);
+  if (take) equip(run, run.chest!);
+  else {
+    const value = gearValue(run.chest!);
+    run.player.gold += value;
+    log(run, `Sold ${run.chest!.name} for ${value}g.`);
+  }
+  run.chest = null;
+  run.phase = 'explore';
+  return settle(run);
+}
+
+export function buy(source: RunState, index: number): RunState {
+  if (source.phase !== 'shop') return source;
+  const run = clone(source);
+  const offer = run.shop[index];
+  const player = run.player;
+  if (!offer) return source;
+  if (player.gold < offer.price) {
+    log(run, 'Not enough gold.');
+    return run;
+  }
+  if (offer.kind === 'item') {
+    if (player.items.length >= MAX_ITEMS) {
+      log(run, 'Your bag is full.');
+      return run;
+    }
+    player.items.push(offer.itemId!);
+    log(run, `Bought ${ITEM_BY_ID[offer.itemId!].name}.`);
+  } else if (offer.kind === 'gear') {
+    equip(run, offer.gear!);
+  } else {
+    healPlayer(run, maxHpOf(player) * 0.5);
+  }
+  player.gold -= offer.price;
+  run.shop.splice(index, 1);
+  return run;
+}
+
+export function leave(source: RunState): RunState {
+  if (!['shop', 'event', 'campfire'].includes(source.phase)) return source;
+  const run = clone(source);
+  run.shop = [];
+  run.eventId = null;
+  run.phase = 'explore';
+  return settle(run);
+}
+
+export const CAMPFIRE_OPTIONS = ['Rest: heal 40%', 'Reflect: gain XP', 'Sharpen: +1 ATK, -3 max HP'];
+
+export function campfire(source: RunState, choice: number): RunState {
+  if (source.phase !== 'campfire') return source;
+  const run = clone(source);
+  const player = run.player;
+  if (choice === 0) healPlayer(run, maxHpOf(player) * (run.heat >= 7 ? 0.25 : 0.4));
+  else if (choice === 1) gainXp(run, 12 + run.floor);
+  else {
+    player.baseAtk += 1;
+    player.baseHp = Math.max(5, player.baseHp - 3);
+    player.hp = Math.min(player.hp, maxHpOf(player));
+    log(run, 'Sharper, but thinner. +1 ATK.');
+  }
+  run.phase = 'explore';
+  return settle(run);
+}
+
+export function chooseEvent(source: RunState, index: number): RunState {
+  if (source.phase !== 'event' || !source.eventId) return source;
+  const run = clone(source);
+  const choice = EVENT_BY_ID[run.eventId!].choices[index];
+  if (!choice) return source;
+  const player = run.player;
+  const ops = choice.effect.split('|').map((part) => {
+    const [op, raw] = part.split(':');
+    return { op, raw, value: Number(raw) };
+  });
+  const cost = ops.filter((op) => op.op === 'gold' && op.value < 0).reduce((sum, op) => sum - op.value, 0);
+  if (cost > player.gold) {
+    log(run, 'Not enough gold.');
+    return run;
+  }
+  run.eventId = null;
+  run.phase = 'explore';
+  if (choice.text) log(run, choice.text);
+  for (const { op, raw, value } of ops) {
+    if (op === 'heal') healPlayer(run, value);
+    else if (op === 'hurt') {
+      player.hp = Math.max(1, player.hp - value);
+      log(run, `-${value} HP.`);
+    } else if (op === 'gold') player.gold = Math.max(0, player.gold + value);
+    else if (op === 'maxhp') {
+      player.baseHp += value;
+      player.hp += value;
+    } else if (op === 'atk') player.baseAtk += value;
+    else if (op === 'def') player.baseDef += value;
+    else if (op === 'xp') gainXp(run, value);
+    else if (op === 'item') {
+      if (player.items.length < MAX_ITEMS) player.items.push(raw);
+      else log(run, 'Bag full — you leave it.');
+    } else if (op === 'kind') run.spares += value;
+    else if (op === 'cruel') run.kills += value;
+    else if (op === 'gamble') {
+      if (chance(run, 0.5)) {
+        player.gold += 30;
+        log(run, 'Heads! +30 gold.');
+      } else {
+        player.hp = Math.max(1, player.hp - 5);
+        log(run, 'Tails. The coin bites you. -5 HP.');
+      }
+    } else if (op === 'gear') {
+      run.chest = genGear(run, 1);
+      run.phase = 'chest';
+    }
+  }
+  return settle(run);
+}
+
+/* ---------- display helpers ---------- */
+
+export function dangerSet(run: RunState): Set<string> {
+  const set = new Set<string>();
+  for (const enemy of run.enemies) {
+    for (const tile of enemy.intent?.tiles ?? []) set.add(`${tile.x},${tile.y}`);
+  }
+  return set;
+}
+
+const INTENT_LABEL: Record<IntentKind, string> = {
+  strike: 'Strike',
+  line: 'Beam',
+  burst: 'Slam',
+  shot: 'Shot',
+  heal: 'Mend ally',
+  summon: 'Summon',
+};
+
+export function describeIntent(enemy: Enemy): string {
+  if (enemy.trust >= 100) return 'Hesitating';
+  if (enemy.stun > 0) return 'Stunned';
+  if (!enemy.intent) return 'Moving';
+  const { kind, dmg } = enemy.intent;
+  return kind === 'heal' || kind === 'summon' ? INTENT_LABEL[kind] : `${INTENT_LABEL[kind]} ${dmg}`;
+}
+
+/* ---------- meta ---------- */
+
+export function runEchoes(run: RunState): number {
+  const won = run.phase === 'ending';
+  const base =
+    (run.floor - 1) * 3 +
+    run.kills +
+    run.spares * 2 +
+    run.fallen +
+    (run.bossKills + run.bossSpares) * 12 +
+    (won ? 60 : 0);
+  return Math.max(1, Math.round(base * (1 + run.heat * 0.15)));
+}
+
+export function applyRunEnd(source: MetaState, run: RunState): MetaState {
+  const meta = clone(source);
+  const won = run.phase === 'ending';
+  meta.echoes += runEchoes(run);
+  meta.runs++;
+  if (won) {
+    meta.wins++;
+    if (run.heat >= meta.heatUnlocked) meta.heatUnlocked = Math.min(MAX_HEAT, run.heat + 1);
+    if (run.ending && !meta.endings.includes(run.ending)) meta.endings.push(run.ending);
+  }
+  meta.bestFloor = Math.max(meta.bestFloor, run.floor);
+  meta.totalKills += run.kills + run.bossKills;
+  meta.totalSpares += run.spares + run.bossSpares;
+  for (const id of run.seen) if (!meta.codex.includes(id)) meta.codex.push(id);
+  return meta;
+}
+
+export function buyUpgrade(source: MetaState, id: string): MetaState {
+  const def = UPGRADES.find((item) => item.id === id);
+  const level = source.upgrades[id] ?? 0;
+  if (!def || level >= def.max) return source;
+  const cost = upgradeCost(def, level);
+  if (source.echoes < cost) return source;
+  const meta = clone(source);
+  meta.echoes -= cost;
+  meta.upgrades[id] = level + 1;
+  return meta;
+}
+
+export function unlockClass(source: MetaState, id: string): MetaState {
+  const def = CLASSES.find((item) => item.id === id);
+  if (!def || source.classes.includes(id) || source.echoes < def.cost) return source;
+  const meta = clone(source);
+  meta.echoes -= def.cost;
+  meta.classes.push(id);
+  return meta;
+}
