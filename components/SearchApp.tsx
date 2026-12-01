@@ -37,6 +37,10 @@ export default function SearchApp() {
   const historyRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const bookmarkRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const secretRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const historyGridRef = useRef<HTMLDivElement>(null);
+  const bookmarksGridRef = useRef<HTMLDivElement>(null);
+  const secretGridRef = useRef<HTMLDivElement>(null);
+  const searchDisplayRef = useRef<HTMLButtonElement>(null);
 
   /** Wait one tick so a focus target exists after a view switch re-renders. */
   const focusLater = (getNode: () => HTMLElement | null | undefined) => {
@@ -297,24 +301,63 @@ export default function SearchApp() {
     window.location.href = normalizeUrl(item.url) ?? item.url;
   }, []);
 
-  const focusRow = (rows: Array<HTMLButtonElement | null>, index: number) => {
-    if (!rows.length) return;
-    const next = Math.max(0, Math.min(rows.length - 1, index));
-    rows[next]?.focus();
+  type GridKind = 'history' | 'links' | 'secret';
+  type GridDirection = 'up' | 'down' | 'left' | 'right';
+
+  /** Read the real column count from the rendered CSS grid. */
+  const gridColumns = (grid: HTMLDivElement | null): number => {
+    if (!grid) return 3;
+    const tracks = window.getComputedStyle(grid).gridTemplateColumns
+      .split(' ')
+      .filter(Boolean).length;
+    return tracks || 3;
   };
 
-  /** Arrow keys wrap around inside the bookmark lists. */
-  const focusRowCyclic = (rows: Array<HTMLButtonElement | null>, index: number) => {
+  /** Move focus by grid position, not by DOM order. */
+  const moveGridFocus = (
+    kind: GridKind,
+    index: number,
+    direction: GridDirection,
+  ) => {
+    const rows =
+      kind === 'history'
+        ? historyRefs.current
+        : kind === 'links'
+          ? bookmarkRefs.current
+          : secretRefs.current;
+    const grid =
+      kind === 'history'
+        ? historyGridRef.current
+        : kind === 'links'
+          ? bookmarksGridRef.current
+          : secretGridRef.current;
     const present = rows.filter((row): row is HTMLButtonElement => row !== null);
     if (!present.length) return;
-    const next = ((index % present.length) + present.length) % present.length;
-    present[next].focus();
+
+    const columns = gridColumns(grid);
+    let next = index;
+    if (direction === 'left') next = index - 1;
+    else if (direction === 'right') next = index + 1;
+    else if (direction === 'up') next = index - columns;
+    else if (direction === 'down') next = index + columns;
+
+    present[Math.max(0, Math.min(present.length - 1, next))]?.focus();
   };
 
-  const goToHistoryRow = (index: number) => {
-    setView('history');
-    focusLater(() => historyRefs.current[index] ?? null);
-  };
+  /** Shared arrow handler for every button inside a tile. */
+  const onTileKeyDown =
+    (kind: GridKind, index: number) => (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      const directions: Record<string, GridDirection> = {
+        ArrowUp: 'up',
+        ArrowDown: 'down',
+        ArrowLeft: 'left',
+        ArrowRight: 'right',
+      };
+      const direction = directions[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      moveGridFocus(kind, index, direction);
+    };
 
   /** 1-3 select the search mode, 4-5 select the panel, then focus its first control. */
   const applyShortcut = useCallback((digit: number) => {
@@ -368,10 +411,12 @@ export default function SearchApp() {
     placeholder: string,
     ariaLabel: string,
     onEnter: () => void,
+    onArrow?: (event: React.KeyboardEvent<HTMLButtonElement>) => void,
   ) => {
     if (keyboard.mode !== 'type') return input;
     return (
       <button
+        ref={key === 'search' ? searchDisplayRef : undefined}
         type="button"
         className={`field-display${keyboard.activeKey === key ? ' active' : ''}`}
         aria-label={ariaLabel}
@@ -380,6 +425,8 @@ export default function SearchApp() {
           if (event.key === 'Enter') {
             event.preventDefault();
             onEnter();
+          } else {
+            onArrow?.(event);
           }
         }}
       >
@@ -457,13 +504,13 @@ export default function SearchApp() {
             }}
             onFocus={() => keyboard.onFocusField('search', query)}
             onKeyDown={(event) => {
-              if (
-                view !== 'secret' &&
-                (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
-                history.length
-              ) {
+              if (view === 'secret' || !history.length) return;
+              if (event.key === 'ArrowDown') {
                 event.preventDefault();
-                goToHistoryRow(0);
+                moveGridFocus('history', 0, 'down');
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                moveGridFocus('history', historyRefs.current.length - 1, 'up');
               }
             }}
           />,
@@ -471,6 +518,16 @@ export default function SearchApp() {
           searchPlaceholder,
           'Search query',
           submitSearch,
+          (event) => {
+            if (view === 'secret' || !history.length) return;
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              moveGridFocus('history', 0, 'down');
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              moveGridFocus('history', historyRefs.current.length - 1, 'up');
+            }
+          },
         )}
         <button className="go" type="submit" aria-label="Search or open address">
           Go
@@ -534,7 +591,7 @@ export default function SearchApp() {
             <button className="clear" type="button" onClick={() => void clearHistory()}>
               Clear all
             </button>
-            <div className="grid" aria-label="Search history">
+            <div ref={historyGridRef} className="grid" aria-label="Search history">
               {!loading && history.length === 0 && (
                 <div className="empty">No searches yet.</div>
               )}
@@ -548,16 +605,7 @@ export default function SearchApp() {
                     type="button"
                     title={`Run search: ${item.query}`}
                     onClick={() => void runSearch(item.query, item.engine, false)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault();
-                        focusRow(historyRefs.current, index + 1);
-                      } else if (event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        if (index === 0) searchRef.current?.focus();
-                        else focusRow(historyRefs.current, index - 1);
-                      }
-                    }}
+                    onKeyDown={onTileKeyDown('history', index)}
                   >
                     {item.query}
                   </button>
@@ -567,6 +615,7 @@ export default function SearchApp() {
                     title={`Search again in ${item.engine === 'google' ? 'DuckDuckGo' : 'Google'}`}
                     aria-label={`Search ${item.query} in ${item.engine === 'google' ? 'DuckDuckGo' : 'Google'}`}
                     onClick={() => runOtherEngine(item)}
+                    onKeyDown={onTileKeyDown('history', index)}
                   >
                     {ENGINE_LABEL[item.engine]}
                   </button>
@@ -576,6 +625,7 @@ export default function SearchApp() {
                     title="Save as bookmark"
                     aria-label={`Save ${item.query} as bookmark`}
                     onClick={() => makeBookmarkFromHistory(item)}
+                    onKeyDown={onTileKeyDown('history', index)}
                   >
                     ☆
                   </button>
@@ -585,6 +635,7 @@ export default function SearchApp() {
                     title="Delete"
                     aria-label={`Delete ${item.query} from history`}
                     onClick={() => void removeHistory(item.id)}
+                    onKeyDown={onTileKeyDown('history', index)}
                   >
                     ×
                   </button>
@@ -594,7 +645,7 @@ export default function SearchApp() {
           </>
         ) : view === 'links' ? (
           <>
-            <div className="grid" aria-label="Bookmarks">
+            <div ref={bookmarksGridRef} className="grid" aria-label="Bookmarks">
               {!loading && bookmarks.length === 0 && (
                 <div className="empty">No links saved.</div>
               )}
@@ -608,15 +659,7 @@ export default function SearchApp() {
                     type="button"
                     title={item.url}
                     onClick={() => openBookmark(item)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault();
-                        focusRowCyclic(bookmarkRefs.current, index + 1);
-                      } else if (event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        focusRowCyclic(bookmarkRefs.current, index - 1);
-                      }
-                    }}
+                    onKeyDown={onTileKeyDown('links', index)}
                   >
                     <span className="bm-label">{item.label}</span>
                     <span className="bm-host">{hostnameOf(item.url)}</span>
@@ -627,6 +670,7 @@ export default function SearchApp() {
                     title="Delete"
                     aria-label={`Delete bookmark ${item.label}`}
                     onClick={() => void removeBookmark(item.id)}
+                    onKeyDown={onTileKeyDown('links', index)}
                   >
                     ×
                   </button>
@@ -696,7 +740,7 @@ export default function SearchApp() {
           </>
         ) : (
           <div className="secret-panel" aria-label="Secret links">
-            <div className="grid" aria-label="Secret bookmarks">
+            <div ref={secretGridRef} className="grid" aria-label="Secret bookmarks">
               {!secretLoading && secretBookmarks.length === 0 && (
                 <div className="empty">No secret links.</div>
               )}
@@ -710,15 +754,7 @@ export default function SearchApp() {
                     type="button"
                     title={item.url}
                     onClick={() => openSecretBookmark(item)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault();
-                        focusRowCyclic(secretRefs.current, index + 1);
-                      } else if (event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        focusRowCyclic(secretRefs.current, index - 1);
-                      }
-                    }}
+                    onKeyDown={onTileKeyDown('secret', index)}
                   >
                     <span className="bm-label">{item.label}</span>
                     <span className="bm-host">{hostnameOf(item.url)}</span>
@@ -729,6 +765,7 @@ export default function SearchApp() {
                     title="Delete"
                     aria-label={`Delete secret bookmark ${item.label}`}
                     onClick={() => void removeSecretBookmark(item.id)}
+                    onKeyDown={onTileKeyDown('secret', index)}
                   >
                     ×
                   </button>

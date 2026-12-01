@@ -91,6 +91,8 @@ In the Links and secret panels the bookmark list comes **before** the add form i
 
 History and bookmarks are shown as a grid of compact tiles: 3 columns on small screens, 4 from ~420px and 6 from ~640px. Each tile contains the query or link name (up to two lines), plus small engine/bookmark/delete controls in its corners. Secret bookmarks use the same grid.
 
+Arrow keys navigate by **grid position**, not DOM order: `←`/`→` move within a row and `↑`/`↓` move by a whole column (the column count is read from the rendered CSS grid). This works from any button inside a tile, and `↑`/`↓` from the search field jump into the history grid.
+
 ## History behaviour
 
 - Re-running a history row does **not** add a duplicate entry.
