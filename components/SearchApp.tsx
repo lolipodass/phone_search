@@ -117,6 +117,16 @@ export default function SearchApp() {
     [],
   );
 
+  /** Click the engine tag on a history row to rerun that query elsewhere. */
+  const runOtherEngine = useCallback(
+    (item: HistoryItem) => {
+      const next: Engine = item.engine === 'google' ? 'ddg' : 'google';
+      setEngine(next);
+      void runSearch(item.query, next);
+    },
+    [runSearch],
+  );
+
   const addBookmark = useCallback(async () => {
     const cleanLabel = label.trim();
     const normalized = normalizeUrl(urlInput);
@@ -300,6 +310,14 @@ export default function SearchApp() {
     rows[next]?.focus();
   };
 
+  /** Arrow keys wrap around inside the bookmark lists. */
+  const focusRowCyclic = (rows: Array<HTMLButtonElement | null>, index: number) => {
+    const present = rows.filter((row): row is HTMLButtonElement => row !== null);
+    if (!present.length) return;
+    const next = ((index % present.length) + present.length) % present.length;
+    present[next].focus();
+  };
+
   const goToHistoryRow = (index: number) => {
     setView('history');
     focusLater(() => historyRefs.current[index] ?? null);
@@ -316,7 +334,9 @@ export default function SearchApp() {
     } else if (digit === 5) {
       lock();
       setView('links');
-      focusLater(() => labelRef.current);
+      focusLater(
+        () => bookmarkRefs.current.find((row) => row !== null) ?? labelRef.current,
+      );
     }
   }, [lock]);
 
@@ -526,7 +546,7 @@ export default function SearchApp() {
                     className="row-main"
                     type="button"
                     title={`Run search: ${item.query}`}
-                    onClick={() => void runSearch(item.query, item.engine)}
+                    onClick={() => void runSearch(item.query, item.engine, false)}
                     onKeyDown={(event) => {
                       if (event.key === 'ArrowDown') {
                         event.preventDefault();
@@ -540,9 +560,15 @@ export default function SearchApp() {
                   >
                     {item.query}
                   </button>
-                  <span className="tag" aria-hidden="true">
+                  <button
+                    className="tag tag-btn"
+                    type="button"
+                    title={`Search again in ${item.engine === 'google' ? 'DuckDuckGo' : 'Google'}`}
+                    aria-label={`Search ${item.query} in ${item.engine === 'google' ? 'DuckDuckGo' : 'Google'}`}
+                    onClick={() => runOtherEngine(item)}
+                  >
                     {ENGINE_LABEL[item.engine]}
-                  </span>
+                  </button>
                   <button
                     className="icon-btn"
                     type="button"
@@ -567,6 +593,45 @@ export default function SearchApp() {
           </>
         ) : view === 'links' ? (
           <>
+            <div className="list" aria-label="Bookmarks">
+              {!loading && bookmarks.length === 0 && (
+                <div className="empty">No links saved.</div>
+              )}
+              {bookmarks.map((item, index) => (
+                <div className="row" key={item.id}>
+                  <button
+                    ref={(node) => {
+                      bookmarkRefs.current[index] = node;
+                    }}
+                    className="row-main bookmark"
+                    type="button"
+                    title={item.url}
+                    onClick={() => openBookmark(item)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        focusRowCyclic(bookmarkRefs.current, index + 1);
+                      } else if (event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        focusRowCyclic(bookmarkRefs.current, index - 1);
+                      }
+                    }}
+                  >
+                    <span className="bm-label">{item.label}</span>
+                    <span className="bm-host">{hostnameOf(item.url)}</span>
+                  </button>
+                  <button
+                    className="icon-btn danger"
+                    type="button"
+                    title="Delete"
+                    aria-label={`Delete bookmark ${item.label}`}
+                    onClick={() => void removeBookmark(item.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
             <div className="add-form">
               <input
                 ref={labelRef}
@@ -604,28 +669,30 @@ export default function SearchApp() {
                 </button>
               </div>
             </div>
-            <div className="list" aria-label="Bookmarks">
-              {!loading && bookmarks.length === 0 && (
-                <div className="empty">No links saved.</div>
+          </>
+        ) : (
+          <div className="secret-panel" aria-label="Secret links">
+            <div className="list" aria-label="Secret bookmarks">
+              {!secretLoading && secretBookmarks.length === 0 && (
+                <div className="empty">No secret links.</div>
               )}
-              {bookmarks.map((item, index) => (
+              {secretBookmarks.map((item, index) => (
                 <div className="row" key={item.id}>
                   <button
                     ref={(node) => {
-                      bookmarkRefs.current[index] = node;
+                      secretRefs.current[index] = node;
                     }}
                     className="row-main bookmark"
                     type="button"
                     title={item.url}
-                    onClick={() => openBookmark(item)}
+                    onClick={() => openSecretBookmark(item)}
                     onKeyDown={(event) => {
                       if (event.key === 'ArrowDown') {
                         event.preventDefault();
-                        focusRow(bookmarkRefs.current, index + 1);
+                        focusRowCyclic(secretRefs.current, index + 1);
                       } else if (event.key === 'ArrowUp') {
                         event.preventDefault();
-                        if (index === 0) labelRef.current?.focus();
-                        else focusRow(bookmarkRefs.current, index - 1);
+                        focusRowCyclic(secretRefs.current, index - 1);
                       }
                     }}
                   >
@@ -636,17 +703,14 @@ export default function SearchApp() {
                     className="icon-btn danger"
                     type="button"
                     title="Delete"
-                    aria-label={`Delete bookmark ${item.label}`}
-                    onClick={() => void removeBookmark(item.id)}
+                    aria-label={`Delete secret bookmark ${item.label}`}
+                    onClick={() => void removeSecretBookmark(item.id)}
                   >
                     ×
                   </button>
                 </div>
               ))}
             </div>
-          </>
-        ) : (
-          <div className="secret-panel" aria-label="Secret links">
             <div className="add-form">
               <input
                 ref={secretLabelRef}
@@ -683,46 +747,6 @@ export default function SearchApp() {
                   Add
                 </button>
               </div>
-            </div>
-            <div className="list" aria-label="Secret bookmarks">
-              {!secretLoading && secretBookmarks.length === 0 && (
-                <div className="empty">No secret links.</div>
-              )}
-              {secretBookmarks.map((item, index) => (
-                <div className="row" key={item.id}>
-                  <button
-                    ref={(node) => {
-                      secretRefs.current[index] = node;
-                    }}
-                    className="row-main bookmark"
-                    type="button"
-                    title={item.url}
-                    onClick={() => openSecretBookmark(item)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault();
-                        focusRow(secretRefs.current, index + 1);
-                      } else if (event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        if (index === 0) secretLabelRef.current?.focus();
-                        else focusRow(secretRefs.current, index - 1);
-                      }
-                    }}
-                  >
-                    <span className="bm-label">{item.label}</span>
-                    <span className="bm-host">{hostnameOf(item.url)}</span>
-                  </button>
-                  <button
-                    className="icon-btn danger"
-                    type="button"
-                    title="Delete"
-                    aria-label={`Delete secret bookmark ${item.label}`}
-                    onClick={() => void removeSecretBookmark(item.id)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
             </div>
           </div>
         )}

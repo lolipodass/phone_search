@@ -66,6 +66,13 @@ Open http://localhost:3000.
 
 Digits `1`-`5` work directly whenever focus is not in a text field. While typing a query, press `*` (or `#`) first to arm a one-shot command — the status line confirms it. The mode and panel selectors are plain buttons with visible number badges, so they also work by click/tap or Tab + Enter on feature phones. A skip link appears at the top when focused.
 
+In the Links and secret panels the bookmark list comes **before** the add form in tab order, and arrow keys wrap around the list, since opening links is the common action. `5` focuses the first saved link (or the add form if the list is empty).
+
+## History behaviour
+
+- Re-running a history row does **not** add a duplicate entry.
+- The engine badge on a history row is a button: activate it to run that same query on the other search engine (DDG ↔ Google). It does create a new history entry, because it is a new search.
+
 ## Hidden secret links
 
 Nothing in the app advertises this feature — no button, label, or hint.
