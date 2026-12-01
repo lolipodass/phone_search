@@ -334,11 +334,11 @@ export default function SearchApp() {
   }, [lock]);
 
   const fields: KeyField[] = [
-    { ref: searchRef, value: query, setValue: setQuery },
-    { ref: labelRef, value: label, setValue: setLabel },
-    { ref: urlFieldRef, value: urlInput, setValue: setUrlInput },
-    { ref: secretLabelRef, value: secretLabel, setValue: setSecretLabel },
-    { ref: secretUrlRef, value: secretUrl, setValue: setSecretUrl },
+    { key: 'search', ref: searchRef, value: query, setValue: setQuery },
+    { key: 'name', ref: labelRef, value: label, setValue: setLabel },
+    { key: 'url', ref: urlFieldRef, value: urlInput, setValue: setUrlInput },
+    { key: 'secretName', ref: secretLabelRef, value: secretLabel, setValue: setSecretLabel },
+    { key: 'secretUrl', ref: secretUrlRef, value: secretUrl, setValue: setSecretUrl },
   ];
 
   const keyboard = useKeyController({
@@ -347,8 +347,59 @@ export default function SearchApp() {
     onCode: unlock,
     onLock: lock,
     isSecret: view === 'secret',
-    focusSearch: () => searchRef.current?.focus(),
+    onModeChange: (nextMode, activeFieldKey) => {
+      if (nextMode !== 'select') return;
+      const refs: Record<string, React.RefObject<HTMLInputElement | null>> = {
+        search: searchRef,
+        name: labelRef,
+        url: urlFieldRef,
+        secretName: secretLabelRef,
+        secretUrl: secretUrlRef,
+      };
+      focusLater(() => refs[activeFieldKey]?.current);
+    },
   });
+
+  /** In T9 mode show a non-focusable display; never focus a real input. */
+  const asT9Field = (
+    key: string,
+    input: React.ReactNode,
+    value: string,
+    placeholder: string,
+    ariaLabel: string,
+    onEnter: () => void,
+  ) => {
+    if (keyboard.mode !== 'type') return input;
+    return (
+      <button
+        type="button"
+        className={`field-display${keyboard.activeKey === key ? ' active' : ''}`}
+        aria-label={ariaLabel}
+        onClick={() => keyboard.setActiveKey(key)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            onEnter();
+          }
+        }}
+      >
+        <span className={value ? 'display-value' : 'display-placeholder'}>
+          {value || placeholder}
+        </span>
+      </button>
+    );
+  };
+
+  const submitSearch = () => {
+    void runSearch(query, engine, view !== 'secret');
+  };
+
+  const searchPlaceholder =
+    view === 'secret'
+      ? 'Search, no history…'
+      : engine === 'url'
+        ? 'https://site.com'
+        : 'Search…';
 
   return (
     <main className="app">
@@ -382,44 +433,45 @@ export default function SearchApp() {
         className="search-row"
         onSubmit={(event) => {
           event.preventDefault();
-          void runSearch(query, engine, view !== 'secret');
+          submitSearch();
         }}
       >
-        <input
-          id="search-input"
-          ref={searchRef}
-          className="search-input"
-          type="text"
-          inputMode={engine === 'url' ? 'url' : 'search'}
-          enterKeyHint="go"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder={
-            view === 'secret'
-              ? 'Search, no history…'
-              : engine === 'url'
-                ? 'https://site.com'
-                : 'Search…'
-          }
-          aria-label={engine === 'url' ? 'Website address' : 'Search query'}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            keyboard.onPlainChange(event.target.value);
-          }}
-          onFocus={() => keyboard.onFocusField(query)}
-          onKeyDown={(event) => {
-            if (
-              view !== 'secret' &&
-              (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
-              history.length
-            ) {
-              event.preventDefault();
-              goToHistoryRow(0);
-            }
-          }}
-        />
+        {asT9Field(
+          'search',
+          <input
+            id="search-input"
+            ref={searchRef}
+            className="search-input"
+            type="text"
+            inputMode={engine === 'url' ? 'url' : 'search'}
+            enterKeyHint="go"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            placeholder={searchPlaceholder}
+            aria-label={engine === 'url' ? 'Website address' : 'Search query'}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              keyboard.onPlainChange('search', event.target.value);
+            }}
+            onFocus={() => keyboard.onFocusField('search', query)}
+            onKeyDown={(event) => {
+              if (
+                view !== 'secret' &&
+                (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+                history.length
+              ) {
+                event.preventDefault();
+                goToHistoryRow(0);
+              }
+            }}
+          />,
+          query,
+          searchPlaceholder,
+          'Search query',
+          submitSearch,
+        )}
         <button className="go" type="submit" aria-label="Search or open address">
           Go
         </button>
@@ -582,46 +634,60 @@ export default function SearchApp() {
               ))}
             </div>
             <div className="add-form">
-              <input
-                ref={labelRef}
-                className="add-input"
-                type="text"
-                placeholder="Name"
-                aria-label="Bookmark name"
-                value={label}
-                onChange={(event) => {
-                  setLabel(event.target.value);
-                  keyboard.onPlainChange(event.target.value);
-                }}
-                onFocus={() => keyboard.onFocusField(label)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    void addBookmark();
-                  }
-                }}
-              />
-              <div className="add-url-row">
+              {asT9Field(
+                'name',
                 <input
-                  ref={urlFieldRef}
+                  ref={labelRef}
                   className="add-input"
-                  type="url"
-                  inputMode="url"
-                  placeholder="https://site.com"
-                  aria-label="Bookmark address"
-                  value={urlInput}
+                  type="text"
+                  placeholder="Name"
+                  aria-label="Bookmark name"
+                  value={label}
                   onChange={(event) => {
-                    setUrlInput(event.target.value);
-                    keyboard.onPlainChange(event.target.value);
+                    setLabel(event.target.value);
+                    keyboard.onPlainChange('name', event.target.value);
                   }}
-                  onFocus={() => keyboard.onFocusField(urlInput)}
+                  onFocus={() => keyboard.onFocusField('name', label)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
                       void addBookmark();
                     }
                   }}
-                />
+                />,
+                label,
+                'Name',
+                'Bookmark name',
+                () => void addBookmark(),
+              )}
+              <div className="add-url-row">
+                {asT9Field(
+                  'url',
+                  <input
+                    ref={urlFieldRef}
+                    className="add-input"
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://site.com"
+                    aria-label="Bookmark address"
+                    value={urlInput}
+                    onChange={(event) => {
+                      setUrlInput(event.target.value);
+                      keyboard.onPlainChange('url', event.target.value);
+                    }}
+                    onFocus={() => keyboard.onFocusField('url', urlInput)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void addBookmark();
+                      }
+                    }}
+                  />,
+                  urlInput,
+                  'https://site.com',
+                  'Bookmark address',
+                  () => void addBookmark(),
+                )}
                 <button className="add-btn" type="button" onClick={() => void addBookmark()}>
                   Add
                 </button>
@@ -670,46 +736,60 @@ export default function SearchApp() {
               ))}
             </div>
             <div className="add-form">
-              <input
-                ref={secretLabelRef}
-                className="add-input"
-                type="text"
-                placeholder="Name"
-                aria-label="Secret bookmark name"
-                value={secretLabel}
-                onChange={(event) => {
-                  setSecretLabel(event.target.value);
-                  keyboard.onPlainChange(event.target.value);
-                }}
-                onFocus={() => keyboard.onFocusField(secretLabel)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    void addSecretBookmark();
-                  }
-                }}
-              />
-              <div className="add-url-row">
+              {asT9Field(
+                'secretName',
                 <input
-                  ref={secretUrlRef}
+                  ref={secretLabelRef}
                   className="add-input"
-                  type="url"
-                  inputMode="url"
-                  placeholder="https://site.com"
-                  aria-label="Secret bookmark address"
-                  value={secretUrl}
+                  type="text"
+                  placeholder="Name"
+                  aria-label="Secret bookmark name"
+                  value={secretLabel}
                   onChange={(event) => {
-                    setSecretUrl(event.target.value);
-                    keyboard.onPlainChange(event.target.value);
+                    setSecretLabel(event.target.value);
+                    keyboard.onPlainChange('secretName', event.target.value);
                   }}
-                  onFocus={() => keyboard.onFocusField(secretUrl)}
+                  onFocus={() => keyboard.onFocusField('secretName', secretLabel)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
                       void addSecretBookmark();
                     }
                   }}
-                />
+                />,
+                secretLabel,
+                'Name',
+                'Secret bookmark name',
+                () => void addSecretBookmark(),
+              )}
+              <div className="add-url-row">
+                {asT9Field(
+                  'secretUrl',
+                  <input
+                    ref={secretUrlRef}
+                    className="add-input"
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://site.com"
+                    aria-label="Secret bookmark address"
+                    value={secretUrl}
+                    onChange={(event) => {
+                      setSecretUrl(event.target.value);
+                      keyboard.onPlainChange('secretUrl', event.target.value);
+                    }}
+                    onFocus={() => keyboard.onFocusField('secretUrl', secretUrl)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void addSecretBookmark();
+                      }
+                    }}
+                  />,
+                  secretUrl,
+                  'https://site.com',
+                  'Secret bookmark address',
+                  () => void addSecretBookmark(),
+                )}
                 <button className="add-btn" type="button" onClick={() => void addSecretBookmark()}>
                   Add
                 </button>

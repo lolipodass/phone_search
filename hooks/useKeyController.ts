@@ -7,6 +7,7 @@ import { getCandidates, otherLang, type Lang } from '@/lib/t9';
 export type Mode = 'type' | 'select';
 
 export interface KeyField {
+  key: string;
   ref: React.RefObject<HTMLInputElement | null>;
   value: string;
   setValue: (value: string) => void;
@@ -18,26 +19,32 @@ interface Options {
   onCode: () => void;
   onLock: () => void;
   isSecret: boolean;
-  focusSearch: () => void;
+  onModeChange: (mode: Mode, activeKey: string) => void;
 }
 
 /**
  * Single dispatcher for every key. Replaces the old scattered branches.
+ *
  * type mode: 2-9 = predictive T9, 0 = space, 1 = backspace, # = language.
+ *            No real input is focused in this mode, so the phone cannot open
+ *            its own native text dialog over the app's T9 handling.
  * select mode: 1-5 = shortcuts, 9 = start secret code, 0 = lock secret area.
+ *            Real inputs are mounted here for plain keyboard/touch typing.
  * * always toggles between the two modes.
  */
 export function useKeyController(options: Options) {
-  const { fields, onShortcut, onCode, onLock, isSecret, focusSearch } = options;
+  const { fields, onShortcut, onCode, onLock, isSecret, onModeChange } = options;
 
   const [mode, setModeState] = useState<Mode>('type');
   const [lang, setLangState] = useState<Lang>('en');
+  const [activeKey, setActiveKeyState] = useState('search');
   const [digits, setDigitsState] = useState('');
   const [candidates, setCandidatesState] = useState<string[]>([]);
   const [candidateIndex, setCandidateIndexState] = useState(0);
 
   const modeRef = useRef<Mode>('type');
   const langRef = useRef<Lang>('en');
+  const activeKeyRef = useRef('search');
   const digitsRef = useRef('');
   const candidatesRef = useRef<string[]>([]);
   const candidateIndexRef = useRef(0);
@@ -52,6 +59,15 @@ export function useKeyController(options: Options) {
     langRef.current = value;
     setLangState(value);
   };
+  const setActiveKey = useCallback((key: string) => {
+    activeKeyRef.current = key;
+    setActiveKeyState(key);
+    const field = fields.find((item) => item.key === key);
+    baseRef.current = field?.value ?? '';
+    setDigits('');
+    setCandidates([]);
+    setCandidateIndex(0);
+  }, [fields]);
   const setDigits = (value: string) => {
     digitsRef.current = value;
     setDigitsState(value);
@@ -65,23 +81,9 @@ export function useKeyController(options: Options) {
     setCandidateIndexState(value);
   };
 
-  const activeField = useCallback((): KeyField | null => {
-    const active = document.activeElement;
-    for (const field of fields) {
-      if (field.ref.current && field.ref.current === active) return field;
-    }
-    return null;
-  }, [fields]);
-
   const ensureField = useCallback((): KeyField | null => {
-    const current = activeField();
-    if (current) return current;
-    focusSearch();
-    for (const field of fields) {
-      if (field.ref.current === document.activeElement) return field;
-    }
-    return null;
-  }, [activeField, fields, focusSearch]);
+    return fields.find((field) => field.key === activeKeyRef.current) ?? null;
+  }, [fields]);
 
   const activeWord = () => candidatesRef.current[candidateIndexRef.current] ?? digitsRef.current;
 
@@ -105,13 +107,13 @@ export function useKeyController(options: Options) {
       if (!digitsRef.current) return;
       const suffix = space ? ' ' : '';
       const text = baseRef.current + activeWord() + suffix;
-      activeField()?.setValue(text);
+      ensureField()?.setValue(text);
       baseRef.current = text;
       setDigits('');
       setCandidates([]);
       setCandidateIndex(0);
     },
-    [activeField],
+    [ensureField],
   );
 
   const backspace = useCallback(() => {
@@ -139,13 +141,13 @@ export function useKeyController(options: Options) {
 
   const pickCandidate = useCallback(
     (index: number) => {
-      const field = activeField();
+      const field = ensureField();
       const word = candidatesRef.current[index];
       if (!field || !word) return;
       setCandidateIndex(index);
       field.setValue(baseRef.current + word);
     },
-    [activeField],
+    [ensureField],
   );
 
   const toggleLang = useCallback(() => {
@@ -155,24 +157,30 @@ export function useKeyController(options: Options) {
     const found = getCandidates(digitsRef.current, next);
     setCandidates(found);
     setCandidateIndex(0);
-    activeField()?.setValue(baseRef.current + (found[0] ?? digitsRef.current));
-  }, [activeField]);
+    ensureField()?.setValue(baseRef.current + (found[0] ?? digitsRef.current));
+  }, [ensureField]);
 
   const toggleMode = useCallback(() => {
     commit(false);
-    setMode(modeRef.current === 'type' ? 'select' : 'type');
-  }, [commit]);
+    const next = modeRef.current === 'type' ? 'select' : 'type';
+    setMode(next);
+    onModeChange(next, activeKeyRef.current);
+  }, [commit, onModeChange]);
 
-  /** Called when the user types normally (not through T9). */
-  const onPlainChange = useCallback((value: string) => {
+  /** Plain typing happened in a real input; keep the T9 base in sync. */
+  const onPlainChange = useCallback((key: string, value: string) => {
+    activeKeyRef.current = key;
+    setActiveKeyState(key);
     baseRef.current = value;
     setDigits('');
     setCandidates([]);
     setCandidateIndex(0);
   }, []);
 
-  /** Called when a field receives focus, so a pending word stays with its field. */
-  const onFocusField = useCallback((value: string) => {
+  /** A real input gained focus. */
+  const onFocusField = useCallback((key: string, value: string) => {
+    activeKeyRef.current = key;
+    setActiveKeyState(key);
     baseRef.current = value;
     setDigits('');
     setCandidates([]);
@@ -183,7 +191,6 @@ export function useKeyController(options: Options) {
     (event: KeyboardEvent) => {
       const key = event.key;
 
-      // Secret code capture wins over everything, including T9 and shortcuts.
       if (codeRef.current) {
         if (/^\d$/.test(key)) {
           event.preventDefault();
@@ -264,9 +271,11 @@ export function useKeyController(options: Options) {
   return {
     mode,
     lang,
+    activeKey,
     digits,
     candidates,
     candidateIndex,
+    setActiveKey,
     pressDigit,
     commit,
     backspace,

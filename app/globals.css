@@ -186,13 +186,39 @@ button {
   right: 4px;
   bottom: 4px;
   z-index: 2;
-  padding: 0 3px;
-  font-size: 0.65em;
-  color: var(--muted);
+  padding: 2px 6px;
+  font-size: 1em;
+  font-weight: 700;
+  color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 3px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
   pointer-events: none;
+}
+
+.field-display {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.field-display.active {
+  border-color: var(--accent);
+}
+
+.display-placeholder {
+  color: var(--muted);
+}
+
+.add-form .field-display {
+  padding: 5px;
 }
 
 .candidates {

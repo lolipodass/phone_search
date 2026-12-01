@@ -50,15 +50,15 @@ Open http://localhost:3000.
 
 ## Keyboard
 
-Key handling is centralized in `hooks/useKeyController.ts`. There are two modes; `*` toggles between them. The small badge in the bottom-right corner shows the current mode and language.
+Key handling is centralized in `hooks/useKeyController.ts`. There are two modes; `*` toggles between them. The badge in the bottom-right corner shows the current mode and language.
 
 ### T9 typing mode (default)
 
-Predictive text works in **every text field** (search, bookmark names, and URLs).
+Predictive text works in **every text field** (search, bookmark names, and URLs). In this mode the fields are rendered as non-focusable displays instead of `<input>` elements, so the phone never opens its own native text dialog over the app's key handling. Click/Tab to a display to choose which field receives the letters; the active one is highlighted.
 
 | Key | Action |
 | --- | --- |
-| `2`-`9` | Letter keys. One press per letter; the best matching word is written into the focused field |
+| `2`-`9` | Letter keys. One press per letter; the best matching word is written into the active display |
 | `0` | Commit the word and insert a space |
 | `1` | Backspace |
 | `#` | Switch English ↔ Russian |
@@ -66,7 +66,9 @@ Predictive text works in **every text field** (search, bookmark names, and URLs)
 
 Suggested words appear in a strip below the search field. Tab to a suggestion and press Enter to pick it. Words come from bundled ~5,000-word dictionaries for each language (`lib/dictionaries/`), ordered with common words first. Russian uses the keypad groups `2 абвг`, `3 деёжз`, `4 ийкл`, `5 мноп`, `6 рсту`, `7 фхцч`, `8 шщъы`, `9 ьэюя`; English uses the standard `abc`/`def`/… layout.
 
-Normal keyboard or touch typing still works in every field at any time — T9 does not lock the input.
+### Plain text
+
+Press `*` to switch to selecting mode. Real inputs are mounted there, so normal keyboard or touch typing works in any field.
 
 ### Selecting mode
 
