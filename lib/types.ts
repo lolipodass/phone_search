@@ -1,5 +1,7 @@
 export type Engine = 'ddg' | 'google' | 'url';
 
+export type View = 'history' | 'links' | 'secret';
+
 export interface HistoryItem {
   id: number;
   query: string;
@@ -13,11 +15,3 @@ export interface Bookmark {
   url: string;
   created_at: string;
 }
-
-export const ENGINES: Engine[] = ['ddg', 'google', 'url'];
-
-export const ENGINE_LABEL: Record<Engine, string> = {
-  ddg: 'DDG',
-  google: 'G',
-  url: 'URL',
-};

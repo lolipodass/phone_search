@@ -1,6 +1,15 @@
 # Cloud Search
 
-A tiny, keyboard-first search app for very small screens, hosted on Vercel.
+A tiny, keyboard-first search app for very small screens, deployed on Vercel. The UI is a client component, while all data access runs in **server route handlers** — a deliberate home for future cloud logic.
+
+## Architecture
+
+- `app/api/state` — one GET on page load returns history and bookmarks together (one function invocation instead of two).
+- `app/api/history`, `app/api/bookmarks`, `app/api/secret-bookmarks` — mutations. The client updates local state from the response, so writing does **not** trigger extra GETs.
+- Route handlers share `lib/server/supabase.ts` (a small REST client) and `lib/server/route.ts` (validation/errors). Supabase credentials stay server-side unless you choose the publishable-key setup.
+- The hidden-links code is checked in `/api/secret-bookmarks` (in the cloud), not just in the UI.
+
+This keeps function usage low without removing the server layer.
 
 ## Features
 
@@ -9,26 +18,25 @@ A tiny, keyboard-first search app for very small screens, hosted on Vercel.
 - Cloud **bookmarks** (last 100) with custom names.
 - Turn any history entry into a bookmark with the `☆` button — the name and URL are prefilled for you to confirm.
 - Built for ~240×360 viewports and full tab/keyboard navigation; touch also works.
+- Hidden, code-gated secret bookmarks.
 
 ## Setup
 
 ### 1. Supabase
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and run it. This creates the tables and the anon RLS policies.
+2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and run it. This creates the tables, the anon RLS policies, and the insert/prune functions.
 3. Go to **Project Settings → API Keys** (or the **Connect** dialog) and copy your keys.
 
-The app accepts either key setup:
+Either setup works:
 
 | Setup | Environment variables |
 | --- | --- |
-| Secret key (recommended if available) | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_...`) |
-| Publishable key only | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_...`) |
-| Legacy keys | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` |
+| Publishable key (recommended) | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
+| Secret key | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (`sb_secret_...`) |
+| Legacy keys | `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 
-A publishable key runs as the `anon` Postgres role, so it needs the anon policies from `supabase/schema.sql`. A secret key bypasses RLS. Both are read only in server API routes — neither key is required in client code.
-
-> New Supabase projects show `sb_publishable_...` / `sb_secret_...` keys. If you only see the publishable key, use Setup 2 above — no secret key is required.
+A publishable key runs as the `anon` Postgres role and needs the policies from `supabase/schema.sql`. A secret key bypasses RLS and is never sent to the browser. Both are read only in server route handlers.
 
 ### 2. Local development
 
@@ -39,14 +47,16 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. `npm run build` produces the deployable Next.js app.
 
 ### 3. Deploy to Vercel (GitHub repo)
 
 1. Push this folder to a GitHub repository.
 2. In Vercel, choose **Add New → Project** and import that repository.
-3. Add the environment variables from the table above — for example `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+3. Add the environment variables from the table above.
 4. Deploy. Open the Vercel URL in your phone's cloud-apps service.
+
+If you use `NEXT_PUBLIC_*` variables, Vercel inlines them at build time — rebuild after changing them.
 
 ## Keyboard
 
@@ -81,12 +91,13 @@ Nothing in the app advertises this feature — no button, label, or hint.
 - While the code is being entered, all digits are captured silently: pressing `2` after `9` will **not** switch to Google. A wrong code simply does nothing.
 - If focus is inside a text field, press `*` first, then the code, so the digits aren't typed into the field.
 - Press `0` to lock again. The secret links are immediately dropped from memory, and switching to History or Links via `4`/`5` does the same.
-- Searching while unlocked **never writes to history**. Secret links live in their own table and every request to `/api/secret-bookmarks` must carry the code in an `x-secret-code` header.
-- Change the code with the `NEXT_PUBLIC_SECRET_CODE` build variable (keep it 4 digits starting with 9). Because a 4-digit code is short, treat this as hiding links from casual users, not strong security.
-- Run the updated `supabase/schema.sql` again so the `secret_bookmarks` table is created.
+- Every request to `/api/secret-bookmarks` carries the code in an `x-secret-code` header; the route handler rejects a wrong code with 401.
+- Change the code with the `NEXT_PUBLIC_SECRET_CODE` build variable (keep it 4 digits starting with 9).
+
+**This is hiding, not security.** The code is in the browser bundle, and with a publishable key the anon role can read every table directly. Treat it as keeping casual users from stumbling on the links.
 
 ## Notes
 
 - Direct URLs are normalized to `http(s)` and rejected if they use another scheme.
 - History saves are best-effort: a storage failure will not stop a search from opening.
-- The API routes are intentionally open (single user, no token). Anyone with the URL can read or clear your history.
+- With the publishable-key setup, anyone with the key can read or clear your data. Don't put anything sensitive in history or bookmarks.

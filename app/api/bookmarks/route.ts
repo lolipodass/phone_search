@@ -1,62 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { errorMessage, getSupabase } from '@/lib/supabase';
-import { normalizeUrl } from '@/lib/url';
+import {
+  errorMessage,
+  jsonError,
+  parseId,
+  readBody,
+  stringField,
+  validBookmarkUrl,
+} from '@/lib/server/route';
+import { addBookmarkRecord, deleteBookmark } from '@/lib/server/supabase';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  try {
-    const { data, error } = await getSupabase()
-      .from('bookmarks')
-      .select('id, label, url, created_at')
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(100);
-
-    if (error) throw error;
-    return NextResponse.json({ items: data ?? [] });
-  } catch (error) {
-    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
-  }
-}
-
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json().catch(() => ({}) as Record<string, unknown>);
-    const label = typeof body.label === 'string' ? body.label.trim() : '';
-    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
-    const url = normalizeUrl(rawUrl);
+    const body = await readBody(request);
+    const label = stringField(body, 'label');
+    const url = validBookmarkUrl(stringField(body, 'url'));
 
-    if (!label) {
-      return NextResponse.json({ error: 'label is required' }, { status: 400 });
-    }
-    if (!url) {
-      return NextResponse.json({ error: 'a valid http(s) url is required' }, { status: 400 });
-    }
+    if (!label) return jsonError('label is required', 400);
+    if (!url) return jsonError('a valid http(s) url is required', 400);
 
-    const { data, error } = await getSupabase()
-      .rpc('add_bookmark', { p_label: label, p_url: url })
-      .single();
-
-    if (error) throw error;
-    return NextResponse.json({ item: data }, { status: 201 });
+    const item = await addBookmarkRecord('bookmarks', label, url);
+    return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
+    return jsonError(errorMessage(error), 500);
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
-    const rawId = request.nextUrl.searchParams.get('id');
-    const id = Number(rawId);
-    if (!rawId || !Number.isInteger(id) || id <= 0) {
-      return NextResponse.json({ error: 'a valid id is required' }, { status: 400 });
-    }
+    const id = parseId(request.nextUrl.searchParams.get('id'));
+    if (id === null) return jsonError('a valid id is required', 400);
 
-    const { error } = await getSupabase().from('bookmarks').delete().eq('id', id);
-    if (error) throw error;
+    await deleteBookmark('bookmarks', id);
     return NextResponse.json({ ok: true });
   } catch (error) {
-    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
+    return jsonError(errorMessage(error), 500);
   }
 }
