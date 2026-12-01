@@ -87,6 +87,10 @@ The mode and panel selectors are also plain buttons with number badges, so they 
 
 In the Links and secret panels the bookmark list comes **before** the add form in tab order, and arrow keys wrap around the list, since opening links is the common action. `5` focuses the first saved link (or the add form if the list is empty).
 
+## Layout
+
+History and bookmarks are shown as a grid of compact tiles: 3 columns on small screens, 4 from ~420px and 6 from ~640px. Each tile contains the query or link name (up to two lines), plus small engine/bookmark/delete controls in its corners. Secret bookmarks use the same grid.
+
 ## History behaviour
 
 - Re-running a history row does **not** add a duplicate entry.

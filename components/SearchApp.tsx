@@ -534,17 +534,17 @@ export default function SearchApp() {
             <button className="clear" type="button" onClick={() => void clearHistory()}>
               Clear all
             </button>
-            <div className="list" aria-label="Search history">
+            <div className="grid" aria-label="Search history">
               {!loading && history.length === 0 && (
                 <div className="empty">No searches yet.</div>
               )}
               {history.map((item, index) => (
-                <div className="row" key={item.id}>
+                <div className="tile" key={item.id}>
                   <button
                     ref={(node) => {
                       historyRefs.current[index] = node;
                     }}
-                    className="row-main"
+                    className="tile-main"
                     type="button"
                     title={`Run search: ${item.query}`}
                     onClick={() => void runSearch(item.query, item.engine, false)}
@@ -562,7 +562,7 @@ export default function SearchApp() {
                     {item.query}
                   </button>
                   <button
-                    className="tag tag-btn"
+                    className="tile-tag tag-btn"
                     type="button"
                     title={`Search again in ${item.engine === 'google' ? 'DuckDuckGo' : 'Google'}`}
                     aria-label={`Search ${item.query} in ${item.engine === 'google' ? 'DuckDuckGo' : 'Google'}`}
@@ -571,7 +571,7 @@ export default function SearchApp() {
                     {ENGINE_LABEL[item.engine]}
                   </button>
                   <button
-                    className="icon-btn"
+                    className="tile-act tile-star"
                     type="button"
                     title="Save as bookmark"
                     aria-label={`Save ${item.query} as bookmark`}
@@ -580,7 +580,7 @@ export default function SearchApp() {
                     ☆
                   </button>
                   <button
-                    className="icon-btn danger"
+                    className="tile-act tile-del"
                     type="button"
                     title="Delete"
                     aria-label={`Delete ${item.query} from history`}
@@ -594,17 +594,17 @@ export default function SearchApp() {
           </>
         ) : view === 'links' ? (
           <>
-            <div className="list" aria-label="Bookmarks">
+            <div className="grid" aria-label="Bookmarks">
               {!loading && bookmarks.length === 0 && (
                 <div className="empty">No links saved.</div>
               )}
               {bookmarks.map((item, index) => (
-                <div className="row" key={item.id}>
+                <div className="tile" key={item.id}>
                   <button
                     ref={(node) => {
                       bookmarkRefs.current[index] = node;
                     }}
-                    className="row-main bookmark"
+                    className="tile-main bookmark"
                     type="button"
                     title={item.url}
                     onClick={() => openBookmark(item)}
@@ -622,7 +622,7 @@ export default function SearchApp() {
                     <span className="bm-host">{hostnameOf(item.url)}</span>
                   </button>
                   <button
-                    className="icon-btn danger"
+                    className="tile-act tile-del"
                     type="button"
                     title="Delete"
                     aria-label={`Delete bookmark ${item.label}`}
@@ -696,17 +696,17 @@ export default function SearchApp() {
           </>
         ) : (
           <div className="secret-panel" aria-label="Secret links">
-            <div className="list" aria-label="Secret bookmarks">
+            <div className="grid" aria-label="Secret bookmarks">
               {!secretLoading && secretBookmarks.length === 0 && (
                 <div className="empty">No secret links.</div>
               )}
               {secretBookmarks.map((item, index) => (
-                <div className="row" key={item.id}>
+                <div className="tile" key={item.id}>
                   <button
                     ref={(node) => {
                       secretRefs.current[index] = node;
                     }}
-                    className="row-main bookmark"
+                    className="tile-main bookmark"
                     type="button"
                     title={item.url}
                     onClick={() => openSecretBookmark(item)}
@@ -724,7 +724,7 @@ export default function SearchApp() {
                     <span className="bm-host">{hostnameOf(item.url)}</span>
                   </button>
                   <button
-                    className="icon-btn danger"
+                    className="tile-act tile-del"
                     type="button"
                     title="Delete"
                     aria-label={`Delete secret bookmark ${item.label}`}
