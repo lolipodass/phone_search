@@ -15,7 +15,9 @@ function hasStorage(): boolean {
 }
 
 function makeSave(meta: MetaState, run: RunState | null): GameSave {
-  return { version: SAVE_VERSION, meta, run };
+  // FX and shake are single-action visuals; never persist them or they replay on load.
+  const clean = run ? { ...run, fx: [], shake: 0 } : null;
+  return { version: SAVE_VERSION, meta, run: clean };
 }
 
 /** Synchronous snapshot so a fast tab close can never lose the last move. */
@@ -55,7 +57,9 @@ function hydrate(save: GameSave, cloud: boolean): LoadResult {
   return {
     meta: migrateMeta(save.meta),
     // A run from an older engine version cannot be resumed safely; keep the meta.
-    run: save.version === SAVE_VERSION ? save.run : null,
+    run: save.version === SAVE_VERSION && save.run
+      ? { ...save.run, fx: [], shake: 0 }
+      : null,
     cloud,
   };
 }

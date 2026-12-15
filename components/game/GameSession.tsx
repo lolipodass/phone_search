@@ -191,11 +191,13 @@ export default function GameSession({ initial, onExit }: Props) {
   };
 
   const apply = (next: RunState) => {
+    // No-op actions (e.g. walking into a wall) return the very same state.
+    // Don't remount the board in that case, or old FX and shake replay.
+    if (next !== latest.current.run) setFxKey((key) => key + 1);
     setRun(next);
     setMode({ kind: 'none' });
     setCursor(0);
     setNotice('');
-    setFxKey((key) => key + 1);
   };
 
   const exitGame = () => {
@@ -760,7 +762,7 @@ export default function GameSession({ initial, onExit }: Props) {
         <span>F{run.floor}</span>
         <span>{player.gold}g</span>
         <span>Lv{player.level}</span>
-        <span className={`g-combo${comboBonus(run.combo) > 0 ? ' hot' : ''}`}>
+        <span key={run.combo} className={`g-combo${comboBonus(run.combo) > 0 ? ' hot' : ''}`}>
           {run.combo > 0 ? `×${run.combo}` : '—'}
         </span>
       </div>

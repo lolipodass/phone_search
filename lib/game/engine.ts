@@ -87,6 +87,13 @@ const bump = (run: RunState, power: number) => {
   run.shake = Math.max(run.shake, power);
 };
 
+/** FX and shake belong to a single action. Drop the previous action's visuals
+ * before generating new ones so stale numbers never replay on later moves. */
+function clearFx(run: RunState) {
+  run.fx = [];
+  run.shake = 0;
+}
+
 /* ---------- player stats ---------- */
 
 export function affixTotal(player: Player, id: AffixId): number {
@@ -680,6 +687,7 @@ function spend(run: RunState, ap: number) {
 export function attack(source: RunState, uid: number): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   const enemy = run.enemies.find((item) => item.uid === uid);
   if (!enemy || dist(enemy, run.player) !== 1) {
     log(run, 'Attack needs an adjacent foe.');
@@ -727,6 +735,7 @@ export function move(source: RunState, dx: number, dy: number): RunState {
   const enemy = enemyAt(source, x, y);
   if (enemy) return attack(source, enemy.uid);
   const run = clone(source);
+  clearFx(run);
   run.player.x = x;
   run.player.y = y;
   spend(run, 1);
@@ -737,6 +746,7 @@ export function move(source: RunState, dx: number, dy: number): RunState {
 export function descend(source: RunState): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   const { x, y } = run.player;
   if (tileAt(run, x, y) !== '>') {
     log(run, 'Find the stairs (>) first.');
@@ -755,6 +765,7 @@ export function descend(source: RunState): RunState {
 export function guard(source: RunState): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   run.player.guard = true;
   run.player.ap = 0;
   log(run, 'You brace. Damage halved until your next turn.');
@@ -764,6 +775,7 @@ export function guard(source: RunState): RunState {
 export function wait(source: RunState): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   run.player.ap = 0;
   return settle(run);
 }
@@ -784,6 +796,7 @@ export function skillRange(run: RunState, skillId: string): number {
 export function useSkill(source: RunState, slotIndex: number, uid?: number): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   const player = run.player;
   const slot = player.skills[slotIndex];
   if (!slot) return source;
@@ -910,6 +923,7 @@ export function itemRange(itemId: string): number {
 export function useItem(source: RunState, index: number, uid?: number): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   const player = run.player;
   const itemId = player.items[index];
   const def = ITEM_BY_ID[itemId];
@@ -1023,6 +1037,7 @@ export function useItem(source: RunState, index: number, uid?: number): RunState
 
 export function check(source: RunState, uid: number): RunState {
   const run = clone(source);
+  clearFx(run);
   const enemy = run.enemies.find((item) => item.uid === uid);
   if (!enemy) return source;
   const def = ENEMY_BY_ID[enemy.id];
@@ -1034,6 +1049,7 @@ export function check(source: RunState, uid: number): RunState {
 export function act(source: RunState, uid: number, option: number): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   const enemy = run.enemies.find((item) => item.uid === uid);
   if (!enemy) return source;
   if (dist(enemy, run.player) > 5) {
@@ -1058,6 +1074,7 @@ export function canSpare(enemy: Enemy): boolean {
 export function mercy(source: RunState, uid: number): RunState {
   if (source.phase !== 'explore') return source;
   const run = clone(source);
+  clearFx(run);
   const enemy = run.enemies.find((item) => item.uid === uid);
   if (!enemy) return source;
   if (canSpare(enemy)) {
@@ -1088,6 +1105,7 @@ export function offerLabel(code: string): string {
 export function chooseLevel(source: RunState, index: number): RunState {
   if (source.phase !== 'levelup') return source;
   const run = clone(source);
+  clearFx(run);
   const player = run.player;
   const code = run.offers[index];
   if (!code) return source;
@@ -1131,6 +1149,7 @@ function equip(run: RunState, gear: Gear) {
 export function takeChest(source: RunState, take: boolean): RunState {
   if (source.phase !== 'chest' || !source.chest) return source;
   const run = clone(source);
+  clearFx(run);
   if (take) equip(run, run.chest!);
   else {
     const value = gearValue(run.chest!);
@@ -1145,6 +1164,7 @@ export function takeChest(source: RunState, take: boolean): RunState {
 export function buy(source: RunState, index: number): RunState {
   if (source.phase !== 'shop') return source;
   const run = clone(source);
+  clearFx(run);
   const offer = run.shop[index];
   const player = run.player;
   if (!offer) return source;
@@ -1172,6 +1192,7 @@ export function buy(source: RunState, index: number): RunState {
 export function leave(source: RunState): RunState {
   if (!['shop', 'event', 'campfire'].includes(source.phase)) return source;
   const run = clone(source);
+  clearFx(run);
   run.shop = [];
   run.eventId = null;
   run.phase = 'explore';
@@ -1183,6 +1204,7 @@ export const CAMPFIRE_OPTIONS = ['Rest: heal 40%', 'Reflect: gain XP', 'Sharpen:
 export function campfire(source: RunState, choice: number): RunState {
   if (source.phase !== 'campfire') return source;
   const run = clone(source);
+  clearFx(run);
   const player = run.player;
   if (choice === 0) healPlayer(run, maxHpOf(player) * (run.heat >= 7 ? 0.25 : 0.4));
   else if (choice === 1) gainXp(run, 12 + run.floor);
@@ -1199,6 +1221,7 @@ export function campfire(source: RunState, choice: number): RunState {
 export function chooseEvent(source: RunState, index: number): RunState {
   if (source.phase !== 'event' || !source.eventId) return source;
   const run = clone(source);
+  clearFx(run);
   const choice = EVENT_BY_ID[run.eventId!].choices[index];
   if (!choice) return source;
   const player = run.player;

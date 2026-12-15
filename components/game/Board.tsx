@@ -75,7 +75,7 @@ export default function Board({ run, focusUid, targetable, fxKey }: Props) {
 
   const sparks = run.fx.map((entry) => (
     <span
-      key={`${fxKey}-${entry.id}`}
+      key={entry.id}
       className={`fx ${FX_CLASS[entry.kind]}`}
       style={{
         left: `${((entry.x + 0.5) / GRID_W) * 100}%`,
@@ -87,7 +87,11 @@ export default function Board({ run, focusUid, targetable, fxKey }: Props) {
   ));
 
   return (
-    <div className={`board${run.shake > 0 ? ` shake shake-${Math.min(3, run.shake)}` : ''}`} aria-hidden="true">
+    <div
+      key={fxKey}
+      className={`board${run.shake > 0 ? ` shake shake-${Math.min(3, run.shake)}` : ''}`}
+      aria-hidden="true"
+    >
       {cells}
       {sparks}
     </div>
