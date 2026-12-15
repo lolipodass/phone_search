@@ -395,17 +395,10 @@ export default function SearchApp() {
     onLock: lock,
     isSecret: view === 'secret',
     suspended: view === 'game',
-    onModeChange: (nextMode, activeFieldKey) => {
-      if (nextMode !== 'select') return;
-      const refs: Record<string, React.RefObject<HTMLInputElement | null>> = {
-        search: searchRef,
-        name: labelRef,
-        url: urlFieldRef,
-        secretName: secretLabelRef,
-        secretUrl: secretUrlRef,
-      };
-      focusLater(() => refs[activeFieldKey]?.current);
-    },
+    // Entering select mode mounts the real inputs, but do not focus one:
+    // focusing here makes the phone open its native keyboard over the app.
+    // The user can Tab/click into whichever field they want.
+    onModeChange: () => {},
   });
 
   /** In T9 mode show a non-focusable display; never focus a real input. */
