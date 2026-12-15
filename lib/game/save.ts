@@ -50,6 +50,8 @@ function migrateMeta(raw: unknown): MetaState {
   const meta = { ...base, ...(raw as Partial<MetaState>) };
   meta.upgrades = { ...(meta.upgrades ?? {}) };
   for (const id of base.classes) if (!meta.classes.includes(id)) meta.classes.push(id);
+  meta.classesPlayed = [...(meta.classesPlayed ?? [])];
+  meta.achievements = [...(meta.achievements ?? [])];
   return meta;
 }
 

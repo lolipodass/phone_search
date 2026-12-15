@@ -7,7 +7,7 @@ A tiny, keyboard-first search app for very small screens, hosted on Vercel.
 - Three search modes in one bar: **DDG** (default), **Google**, and **URL** (open the typed address directly).
 - Cloud **search history** (last 100 entries), shared across all your phones via Supabase.
 - Cloud **bookmarks** (last 100) with custom names.
-- **Echo Run** roguelike (Game tab, key `6`) with cloud saves: meta progress and the current run are written to Supabase automatically.
+- **Echo Run** roguelike (Game tab, key `6`) with cloud saves: meta progress and the current run are written to Supabase automatically. Status effects, relics, achievements, and seven playable classes.
 - Turn any history entry into a bookmark with the `☆` button — the name and URL are prefilled for you to confirm.
 - Built for ~240×360 viewports and full tab/keyboard navigation; touch also works.
 
@@ -115,6 +115,16 @@ Nothing in the app advertises this feature — no button, label, or hint.
 Game progress is stored in one row (`id = 1`) of the `game_saves` table created by `supabase/schema.sql`: the versioned JSON holds meta progress (echoes, upgrades, unlocks, codex) and the active run. Re-run the schema in the Supabase SQL editor if you deployed before the game was added; without the table the app falls back to saving on the current device only.
 
 Saves are written a moment after any change, on exit, and when the tab is hidden or closed. Writes are serialized so an older state cannot overwrite a newer one, and a local snapshot is kept as a safety net if Supabase is unreachable. The header badge shows `saved`, `saving…`, or `offline`.
+
+## Echo Run gameplay
+
+Turns are AP-based and enemy attacks are telegraphed in red on the board. Step out of danger or cancel an intent with a skill. Damage-over-time (Burn, Poison, Bleed) ticks after enemy actions; Weak reduces damage dealt, Vulnerable increases damage taken, and Slow/Haste change how far a foe moves before telegraphing. Ranged foes back away if you close in, and bosses act faster once enraged.
+
+- **Relics** are passive boons found in chests, dropped by bosses, and occasionally offered on level-up. They change how a run plays (burn on hit, extra AP, heal on kill, survive a lethal blow, and more). Your collection is listed on the `#` character sheet.
+- **Achievements** are meta goals (win without killing, reach a x10 combo, win at heat 5, carry three relics, and so on). Each pays echoes once; browse them from the title menu. Echoes buy permanent upgrades and unlock the Mystic, Echo, Pyromancer, and Alchemist classes.
+- New skills apply or clear statuses, new items cover fire, poison, and chains, and foes such as the Mire Leech and Cinder Saint inflict ailments of their own. Their attacks say what they will inflict in the info line.
+
+Save version 3 adds statuses/relics/achievements. Existing meta progress migrates automatically, but an in-progress run saved by an older engine is discarded on load (start a new one).
 
 ## Notes
 

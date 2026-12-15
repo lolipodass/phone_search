@@ -2,7 +2,7 @@
 
 import { ENEMY_BY_ID } from '@/lib/game/data';
 import { canSpare, dangerSet, enemyAt, tileAt } from '@/lib/game/engine';
-import { GRID_H, GRID_W, type Fx, type RunState } from '@/lib/game/types';
+import { GRID_H, GRID_W, type Fx, type RunState, type StatusId } from '@/lib/game/types';
 
 const TILE_GLYPH: Record<string, string> = {
   '.': '·',
@@ -57,6 +57,9 @@ export default function Board({ run, focusUid, targetable, fxKey }: Props) {
         if (enemy.enraged) classes.push('enraged');
         if (canSpare(enemy)) classes.push('calm');
         if (enemy.stun > 0) classes.push('stunned');
+        for (const id of Object.keys(enemy.statuses) as StatusId[]) {
+          if ((enemy.statuses[id]?.turns ?? 0) > 0) classes.push(`status-${id}`);
+        }
         if (targetable.has(enemy.uid)) classes.push('targetable');
         if (enemy.uid === focusUid) classes.push('focus');
       }
@@ -64,6 +67,9 @@ export default function Board({ run, focusUid, targetable, fxKey }: Props) {
         glyph = '@';
         classes.push('player');
         if (run.player.guard) classes.push('guarding');
+        for (const id of Object.keys(run.player.statuses) as StatusId[]) {
+          if ((run.player.statuses[id]?.turns ?? 0) > 0) classes.push(`you-status-${id}`);
+        }
       }
       cells.push(
         <span key={key} className={classes.join(' ')}>

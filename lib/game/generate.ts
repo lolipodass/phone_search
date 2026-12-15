@@ -105,6 +105,7 @@ export function makeEnemy(
     boss: Boolean(def.boss),
     elite,
     enraged: false,
+    statuses: {},
   };
 }
 

@@ -1,4 +1,4 @@
-import type { AffixId, GearSlot, IntentKind } from './types';
+import type { AffixId, GearSlot, IntentKind, StatusId } from './types';
 
 export interface ActOption {
   label: string;
@@ -22,6 +22,8 @@ export interface EnemyDef {
   spare: string;
   lore: string;
   boss?: boolean;
+  /** Ailment tacked onto this foe's damaging telegraphs. */
+  statusOnHit?: { id: StatusId; stacks: number; turns: number; chance?: number };
 }
 
 export const ACTS = [
@@ -62,6 +64,7 @@ export const ENEMIES: EnemyDef[] = [
   },
   {
     id: 'lampmoth', name: 'Lamp Moth', glyph: 'm', act: 1, hp: 6, atk: 1, patterns: ['heal', 'shot'], range: 3, speed: 1, xp: 4, gold: 3,
+    statusOnHit: { id: 'burn', stacks: 2, turns: 2 },
     acts: [A('Offer light', 50, 'It circles your lantern, mesmerized.'), A('Swat', -30, 'Its wings flare an angry orange.'), A('Hum softly', 25, 'Its wings beat in rhythm.')],
     spare: 'The moth drifts up toward a skylight you never noticed.',
     lore: 'Keeps the library lamps lit. Mends what it can.',
@@ -81,12 +84,14 @@ export const ENEMIES: EnemyDef[] = [
   },
   {
     id: 'tidecrier', name: 'Tide Crier', glyph: 't', act: 2, hp: 11, atk: 3, patterns: ['burst'], range: 2, speed: 1, xp: 6, gold: 5,
+    statusOnHit: { id: 'vulnerable', stacks: 1, turns: 2 },
     acts: [A('Listen to news', 45, '"HIGH TIDE AT NOON!" it shouts, thrilled.'), A('Shush', -30, 'It shouts even louder.'), A('Report news', 25, 'It scribbles your gossip on wet paper.')],
     spare: 'The crier rings its bell once and wanders off to spread the word.',
     lore: 'Announces the tide. The tide has never once listened.',
   },
   {
     id: 'coingull', name: 'Coin Gull', glyph: 'g', act: 2, hp: 7, atk: 2, patterns: ['shot'], range: 4, speed: 2, xp: 5, gold: 10,
+    statusOnHit: { id: 'bleed', stacks: 2, turns: 2 },
     acts: [A('Toss a coin', 50, 'It catches it midair. Best friends now.'), A('Shoo', -20, 'It dives at your head.'), A('Mimic its call', 30, 'It cocks its head. "Mine?"')],
     spare: 'The gull drops a shiny button at your feet and flies off.',
     lore: 'Steals coins from the drowned. Spends them on nothing.',
@@ -96,6 +101,13 @@ export const ENEMIES: EnemyDef[] = [
     acts: [A('Admire its glow', 45, 'Its lamp brightens with joy.'), A('Cover its light', -30, 'It sputters furiously.'), A('Ask directions', 30, 'It points its light down a dark aisle.')],
     spare: 'The lantern fish floats away, lighting the path ahead for a moment.',
     lore: 'The market\u2019s only streetlight. Works night shifts forever.',
+  },
+  {
+    id: 'leech', name: 'Mire Leech', glyph: 'x', act: 2, hp: 10, atk: 3, patterns: ['shot', 'heal'], range: 3, speed: 1, xp: 8, gold: 7,
+    statusOnHit: { id: 'poison', stacks: 2, turns: 3 },
+    acts: [A('Let it feed', 45, 'It glows, deeply satisfied.'), A('Shake it off', -30, 'It clamps on tighter.'), A('Offer a drop', 30, 'It takes the drop and considers you kindly.')],
+    spare: 'The leech drops into the tide, full and peaceful.',
+    lore: 'It only bites what it thinks is hurting. It is rarely wrong.',
   },
   // Act 3 — Clockwork Garden
   {
@@ -137,6 +149,7 @@ export const ENEMIES: EnemyDef[] = [
   },
   {
     id: 'bellwraith', name: 'Bell Wraith', glyph: 'h', act: 4, hp: 14, atk: 4, patterns: ['burst'], range: 2, speed: 1, xp: 9, gold: 8,
+    statusOnHit: { id: 'vulnerable', stacks: 1, turns: 2 },
     acts: [A('Ring along', 40, 'It chimes in harmony.'), A('Cover ears', -20, 'It rings louder, offended.'), A('Hum a hymn', 35, 'Its tolling softens.')],
     spare: 'The wraith drifts up into the belfry and rings one gentle note.',
     lore: 'Each toll is the name of someone it misses.',
@@ -149,6 +162,7 @@ export const ENEMIES: EnemyDef[] = [
   },
   {
     id: 'censer', name: 'Swinging Censer', glyph: 'i', act: 4, hp: 11, atk: 4, patterns: ['line'], range: 5, speed: 1, xp: 9, gold: 8,
+    statusOnHit: { id: 'weak', stacks: 1, turns: 2 },
     acts: [A('Breathe the incense', 40, 'It swings proudly.'), A('Cough loudly', -25, 'It swings at you.'), A('Steady its chain', 35, 'It rests for the first time in years.')],
     spare: 'The censer settles on its hook, smoke curling gently.',
     lore: 'Swings with nobody holding it. Nobody asks why.',
@@ -159,6 +173,13 @@ export const ENEMIES: EnemyDef[] = [
     spare: 'The ghost rejoins an invisible choir. You hear them for a while.',
     lore: 'Missing one voice for 200 years. Maybe yours.',
   },
+  {
+    id: 'cindersaint', name: 'Cinder Saint', glyph: 'w', act: 4, hp: 14, atk: 4, patterns: ['burst', 'strike'], range: 2, speed: 1, xp: 11, gold: 10,
+    statusOnHit: { id: 'burn', stacks: 3, turns: 2 },
+    acts: [A('Warm your hands', 45, 'It leans into the heat, pleased.'), A('Blow on the embers', -35, 'It flares, offended and bright.'), A('Ask for a blessing', 30, 'It presses a warm ash mark to your brow.')],
+    spare: 'The saint folds its hands and burns quietly, content.',
+    lore: 'Canonized for a sermon nobody survived.',
+  },
   // Act 5 — The Echo
   {
     id: 'shade', name: 'Your Shade', glyph: 'y', act: 5, hp: 16, atk: 5, patterns: ['strike'], range: 1, speed: 2, xp: 12, gold: 10,
@@ -168,6 +189,7 @@ export const ENEMIES: EnemyDef[] = [
   },
   {
     id: 'static', name: 'Static', glyph: 'v', act: 5, hp: 12, atk: 5, patterns: ['shot'], range: 5, speed: 1, xp: 11, gold: 9,
+    statusOnHit: { id: 'burn', stacks: 3, turns: 2 },
     acts: [A('Tune in', 45, 'For a moment, it plays your favorite song.'), A('Shout over it', -30, 'It crackles louder.'), A('Stay silent', 30, 'The noise softens.')],
     spare: 'The static fades into a quiet, clear tone.',
     lore: 'Everything you never said, at once.',
@@ -195,30 +217,35 @@ export const ENEMIES: EnemyDef[] = [
 export const BOSSES: EnemyDef[] = [
   {
     id: 'archivist', name: 'The Archivist', glyph: 'A', act: 1, hp: 34, atk: 3, patterns: ['line', 'summon', 'burst'], range: 4, speed: 1, xp: 25, gold: 30, boss: true,
+    statusOnHit: { id: 'weak', stacks: 1, turns: 2 },
     acts: [A('Return a book', 30, '"Overdue by 300 years. ...Thank you."'), A('Ask for a card', 25, 'It stamps a library card with your name.'), A('Tear a page', -40, 'Every shelf trembles.')],
     spare: 'The Archivist files your story under "Unfinished" and lets you pass.',
     lore: 'Keeper of every book. Has read none for pleasure.',
   },
   {
     id: 'tidekeeper', name: 'Old Tidekeeper', glyph: 'T', act: 2, hp: 48, atk: 4, patterns: ['burst', 'line', 'summon'], range: 4, speed: 1, xp: 35, gold: 40, boss: true,
+    statusOnHit: { id: 'vulnerable', stacks: 1, turns: 2 },
     acts: [A('Ask about the sea', 30, 'It speaks of the day the tide came in.'), A('Offer a shell', 25, 'It holds it to its ear for a long time.'), A('Mock the market', -40, 'The water rises.')],
     spare: 'The Tidekeeper lowers the water just enough for you to wade on.',
     lore: 'Flooded the market to save it. It is still not sure it worked.',
   },
   {
     id: 'engine', name: 'Gardener Engine', glyph: 'G', act: 3, hp: 62, atk: 5, patterns: ['line', 'burst', 'summon', 'shot'], range: 5, speed: 1, xp: 45, gold: 50, boss: true,
+    statusOnHit: { id: 'burn', stacks: 3, turns: 2 },
     acts: [A('Show the real seed', 35, 'Its gears slow. "Alive?"'), A('Oil its joints', 20, 'It sighs with relief.'), A('Pull a lever', -40, 'Every sprinkler turns on at once.')],
     spare: 'The Engine plants your seed and waits, for once, gladly.',
     lore: 'Built to tend a garden. Forgot what grew in one.',
   },
   {
     id: 'bellwright', name: 'The Bellwright', glyph: 'B', act: 4, hp: 76, atk: 6, patterns: ['burst', 'line', 'summon', 'burst'], range: 5, speed: 1, xp: 55, gold: 60, boss: true,
+    statusOnHit: { id: 'burn', stacks: 3, turns: 2 },
     acts: [A('Ring the small bell', 30, 'Its eyes fill with ash-tears.'), A('Say the names', 25, 'It nods at each one.'), A('Silence the bells', -45, 'The whole cathedral roars.')],
     spare: 'The Bellwright rings one final peal: for you, alive.',
     lore: 'Cast every bell. Rang them the day the cathedral burned.',
   },
   {
     id: 'echo', name: 'The Echo', glyph: 'E', act: 5, hp: 95, atk: 7, patterns: ['line', 'burst', 'summon', 'shot', 'burst'], range: 6, speed: 1, xp: 0, gold: 0, boss: true,
+    statusOnHit: { id: 'vulnerable', stacks: 1, turns: 2 },
     acts: [A('Remember the run', 25, 'It replays every choice you made.'), A('Accept it', 30, 'It falters. "You... accept me?"'), A('Deny everything', -45, 'It screams in your own voice.')],
     spare: 'The Echo lets out one last breath — yours — and goes quiet.',
     lore: 'The sum of every run. It remembers each of them.',
@@ -262,6 +289,10 @@ export interface SkillDef {
   apGain?: number;
   /** Damage scales with the player's current combo counter. */
   synergy?: boolean;
+  /** Ailment(s) applied by this skill (to the target, or to yourself when self-targeted). */
+  status?: { id: StatusId; stacks: number; turns: number } | Array<{ id: StatusId; stacks: number; turns: number }>;
+  /** Remove all negative statuses (self-targeted skills). */
+  cleanse?: boolean;
 }
 
 export const SKILLS: SkillDef[] = [
@@ -295,6 +326,13 @@ export const SKILLS: SkillDef[] = [
   { id: 'ironheart', name: 'Iron Heart', desc: 'Heal 10%, +4 shield.', cd: 4, target: 'self', range: 0, heal: 0.1, shield: 4 },
   { id: 'adrenaline', name: 'Adrenaline', desc: '+2 AP this turn.', cd: 5, target: 'self', range: 0, ap: 2 },
   { id: 'hemorrhage', name: 'Hemorrhage', desc: 'Triple hit vs elites, double vs bosses.', cd: 4, target: 'enemy', range: 1, dmg: 0.6, hits: 3 },
+  { id: 'ignite', name: 'Ignite', desc: 'Burn 3 for 3 turns, plus a small hit.', cd: 4, target: 'enemy', range: 3, dmg: 0.3, status: { id: 'burn', stacks: 3, turns: 3 } },
+  { id: 'venom', name: 'Venom', desc: 'Poison 3 that decays each turn.', cd: 4, target: 'enemy', range: 3, dmg: 0.2, status: { id: 'poison', stacks: 3, turns: 3 } },
+  { id: 'hamstring', name: 'Hamstring', desc: 'Slow 3 turns and bleed 2.', cd: 3, target: 'enemy', range: 2, dmg: 0.4, status: [{ id: 'slow', stacks: 1, turns: 3 }, { id: 'bleed', stacks: 2, turns: 2 }] },
+  { id: 'sunder', name: 'Sunder', desc: 'Vulnerable for 2 turns, plus a hit.', cd: 3, target: 'enemy', range: 2, dmg: 0.7, status: { id: 'vulnerable', stacks: 1, turns: 2 } },
+  { id: 'weaken', name: 'Weaken', desc: 'Foe deals 25% less damage for 2 turns.', cd: 3, target: 'enemy', range: 4, status: { id: 'weak', stacks: 1, turns: 2 } },
+  { id: 'haste', name: 'Haste', desc: '+1 AP now and next turn.', cd: 5, target: 'self', range: 0, ap: 1, status: { id: 'haste', stacks: 1, turns: 3 } },
+  { id: 'cleanse', name: 'Cleanse', desc: 'Clear all your ailments, heal 10%.', cd: 4, target: 'self', range: 0, heal: 0.1, cleanse: true },
 ];
 
 export const SKILL_BY_ID: Record<string, SkillDef> = Object.fromEntries(
@@ -325,6 +363,9 @@ export const ITEMS: ItemDef[] = [
   { id: 'bloodstone', name: 'Bloodstone', desc: 'Deal 3 to every foe for 4 HP.', price: 26, target: 'self', range: 0 },
   { id: 'focus', name: 'Focus Tonic', desc: '+3 AP this turn.', price: 20, target: 'self', range: 0 },
   { id: 'trapkit', name: 'Trap Kit', desc: 'Place spikes on a floor tile.', price: 18, target: 'self', range: 0 },
+  { id: 'firebomb', name: 'Firebomb', desc: '6 dmg and burn 2 to a foe and neighbors.', price: 24, target: 'enemy', range: 4 },
+  { id: 'antidote', name: 'Antidote', desc: 'Clear all ailments, heal 8.', price: 14, target: 'self', range: 0 },
+  { id: 'chains', name: 'Chains', desc: 'Slow and stun a foe, cancel its intent.', price: 20, target: 'enemy', range: 3 },
 ];
 
 export const ITEM_BY_ID: Record<string, ItemDef> = Object.fromEntries(
@@ -350,6 +391,8 @@ export const CLASSES: ClassDef[] = [
   { id: 'rogue', name: 'Rogue', desc: 'Fragile, sharp. Lunge and Swap.', hp: 20, atk: 4, def: 0, ap: 2, skills: ['lunge', 'swap'], items: ['smoke'], cost: 0 },
   { id: 'mystic', name: 'Mystic', desc: 'Talker. Soothe and Fireball.', hp: 19, atk: 2, def: 0, ap: 2, skills: ['soothe', 'fireball'], items: ['tea', 'potion'], cost: 80 },
   { id: 'echo', name: 'Echo', desc: '3 AP, low HP. Echo Strike, Rally.', hp: 17, atk: 3, def: 0, ap: 3, skills: ['echostrike', 'rally'], items: ['potion'], cost: 200 },
+  { id: 'pyromancer', name: 'Pyromancer', desc: 'Burns foes down. Ignite and Ward.', hp: 19, atk: 3, def: 0, ap: 2, skills: ['ignite', 'ward'], items: ['potion'], cost: 140 },
+  { id: 'alchemist', name: 'Alchemist', desc: 'Poisons and cleanses. Venom and Cleanse.', hp: 21, atk: 2, def: 0, ap: 2, skills: ['venom', 'cleanse'], items: ['antidote', 'bomb'], cost: 180 },
 ];
 
 export const CLASS_BY_ID: Record<string, ClassDef> = Object.fromEntries(
@@ -379,6 +422,52 @@ export const UPGRADES: UpgradeDef[] = [
 export function upgradeCost(def: UpgradeDef, level: number): number {
   return Math.round(def.base * (1 + level * 0.8));
 }
+
+export interface RelicDef {
+  id: string;
+  name: string;
+  desc: string;
+}
+
+/** Passive run-wide boons. Found in chests, from bosses, and rarely on level-up. */
+export const RELICS: RelicDef[] = [
+  { id: 'emberheart', name: 'Ember Heart', desc: 'Every hit burns for 2.' },
+  { id: 'venomfang', name: 'Venom Fang', desc: 'Every hit poisons for 1.' },
+  { id: 'wardstone', name: 'Ward Stone', desc: 'Start each floor with +6 shield.' },
+  { id: 'swiftboots', name: 'Swift Boots', desc: '+1 AP on the first turn of each floor.' },
+  { id: 'miser', name: 'Miser’s Purse', desc: '+50% gold from foes.' },
+  { id: 'vampire', name: 'Thirsty Shade', desc: 'Heal 2 whenever you slay a foe.' },
+  { id: 'thornmail', name: 'Thorn Mail', desc: '+2 Thorns.' },
+  { id: 'scholar', name: 'Scholar’s Lens', desc: '+25% XP gained.' },
+  { id: 'secondchance', name: 'Second Chance', desc: 'Survive one lethal blow at 1 HP.' },
+  { id: 'warherd', name: 'War Horn', desc: '+1 ATK for each boss slain.' },
+  { id: 'phoenix', name: 'Phoenix Feather', desc: 'Heal 25% when a floor is cleared.' },
+];
+
+export const RELIC_BY_ID: Record<string, RelicDef> = Object.fromEntries(
+  RELICS.map((relic) => [relic.id, relic]),
+);
+
+export interface AchievementDef {
+  id: string;
+  name: string;
+  desc: string;
+  echoes: number;
+}
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { id: 'first_win', name: 'The Way Out', desc: 'Win a run.', echoes: 25 },
+  { id: 'pacifist', name: 'Not a Drop', desc: 'Win without killing anything.', echoes: 40 },
+  { id: 'gentle', name: 'Gentle Echo', desc: 'Earn the Gentle Ending.', echoes: 30 },
+  { id: 'combo10', name: 'Chain of Ten', desc: 'Reach a x10 combo.', echoes: 20 },
+  { id: 'spares10', name: 'Ten Lives Spared', desc: 'Spare 10 foes in one run.', echoes: 20 },
+  { id: 'heat5', name: 'Into the Heat', desc: 'Win at heat 5 or higher.', echoes: 40 },
+  { id: 'speed', name: 'Swift Descent', desc: 'Win in under 120 turns.', echoes: 25 },
+  { id: 'mythic', name: 'Shining Armor', desc: 'Equip a Mythic item.', echoes: 15 },
+  { id: 'relics3', name: 'Collector', desc: 'Carry 3 relics in one run.', echoes: 20 },
+  { id: 'deep', name: 'Deep Reader', desc: 'Reach floor 20.', echoes: 25 },
+  { id: 'allclasses', name: 'Many Faces', desc: 'Play every class.', echoes: 30 },
+];
 
 export const AFFIX_LABEL: Record<AffixId, string> = {
   lifesteal: 'Lifesteal',
@@ -461,7 +550,7 @@ export interface EventDef {
 
 /**
  * Effect strings are `op:value` pairs joined by `|`. Supported ops:
- * heal, hurt, gold, maxhp, atk, def, xp, item, gear, kind, cruel, gamble, nothing.
+ * heal, hurt, gold, maxhp, atk, def, xp, item, gear, relic, kind, cruel, gamble, nothing.
  */
 export const EVENTS: EventDef[] = [
   {
@@ -567,6 +656,14 @@ export const EVENTS: EventDef[] = [
     choices: [
       { label: 'Search it', effect: 'gold:18', text: 'Coins under the seat.' },
       { label: 'Fix the wheel', effect: 'xp:10|kind:1', text: 'Someone will come back for it.' },
+    ],
+  },
+  {
+    id: 'relicshrine', title: 'Relic Shrine', text: 'A small object hums on a pedestal. It has been waiting for someone.',
+    choices: [
+      { label: 'Take it (-5 HP)', effect: 'hurt:5|relic:1', text: 'It warms against your chest.' },
+      { label: 'Leave an offering', effect: 'gold:-10|relic:1|kind:1', text: 'The shrine glows, and something follows you out.' },
+      { label: 'Walk on', effect: 'nothing', text: 'The hum follows you for a while.' },
     ],
   },
 ];

@@ -1,10 +1,29 @@
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const GRID_W = 9;
 export const GRID_H = 7;
 export const FLOORS = 25;
 export const MAX_SKILLS = 4;
 export const MAX_ITEMS = 5;
 export const MAX_HEAT = 10;
+
+/** Status effects. DoT statuses use `stacks` as damage/heal per turn; turn-based
+ *  statuses use `turns` as remaining duration. */
+export type StatusId =
+  | 'burn'
+  | 'poison'
+  | 'bleed'
+  | 'weak'
+  | 'vulnerable'
+  | 'slow'
+  | 'haste'
+  | 'regen';
+
+export interface Status {
+  stacks: number;
+  turns: number;
+}
+
+export type Statuses = Partial<Record<StatusId, Status>>;
 
 export interface Pos {
   x: number;
@@ -42,6 +61,8 @@ export interface Intent {
   kind: IntentKind;
   tiles: Pos[];
   dmg: number;
+  /** Status inflicted on the player when this attack lands. */
+  applies?: { id: StatusId; stacks: number; turns: number };
 }
 
 export interface Enemy {
@@ -61,6 +82,7 @@ export interface Enemy {
   boss: boolean;
   elite: Elite | null;
   enraged: boolean;
+  statuses: Statuses;
 }
 
 export type AffixId =
@@ -115,6 +137,7 @@ export interface Player {
   shield: number;
   buffAtk: number;
   floorAtk: number;
+  statuses: Statuses;
 }
 
 export type Phase =
@@ -155,6 +178,8 @@ export interface RunState {
   pendingLevels: number;
   offers: string[];
   chest: Gear | null;
+  /** Relic revealed in the current chest, kept whichever gear option is chosen. */
+  chestRelic: string | null;
   shop: ShopOffer[];
   eventId: string | null;
   seen: string[];
@@ -162,6 +187,10 @@ export interface RunState {
   mods: { xp: number; trust: number; lucky: number };
   combo: number;
   bestCombo: number;
+  /** Passive relics owned this run. */
+  relics: string[];
+  /** One-shot flags (e.g. Second Chance already used). */
+  flags: string[];
   fx: Fx[];
   shake: number;
 }
@@ -174,8 +203,10 @@ export interface MetaState {
   heatUnlocked: number;
   upgrades: Record<string, number>;
   classes: string[];
+  classesPlayed: string[];
   codex: string[];
   endings: string[];
+  achievements: string[];
   totalKills: number;
   totalSpares: number;
   lastHeat: number;

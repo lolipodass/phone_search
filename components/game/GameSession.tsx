@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
+  ACHIEVEMENTS,
   ALL_ENEMIES,
   CLASSES,
   ENDING_BY_ID,
@@ -12,6 +13,7 @@ import {
   AFFIX_LABEL,
   PERCENT_AFFIXES,
   EVENT_BY_ID,
+  RELIC_BY_ID,
   SKILL_BY_ID,
   UPGRADES,
   upgradeCost,
@@ -48,6 +50,7 @@ import {
   offerLabel,
   runEchoes,
   skillRange,
+  statusSummary,
   takeChest,
   tileAt,
   unlockClass,
@@ -63,7 +66,7 @@ import { FLOORS, MAX_HEAT, type Gear, type MetaState, type RunState } from '@/li
 import Board from './Board';
 import MenuView, { type MenuModel, type MenuOption } from './MenuView';
 
-type Screen = 'title' | 'class' | 'heat' | 'upgrades' | 'codex' | 'help' | 'run';
+type Screen = 'title' | 'class' | 'heat' | 'upgrades' | 'achievements' | 'codex' | 'help' | 'run';
 type TargetPurpose = 'attack' | 'skill' | 'item' | 'act' | 'mercy';
 type Mode =
   | { kind: 'none' }
@@ -103,12 +106,15 @@ const HEAT_DESC = [
 const HELP_LINES = [
   'Arrows move. Enemies act after you end your turn.',
   'Red tiles show where foes will hit next. Step out of them.',
+  'Burn/Poison/Bleed tick each turn. Weak cuts damage, Vulnerable raises it.',
+  'Slow/Haste change foe speed. Relics grant passive boons.',
   '1 Attack · 2 Skill · 3 Item · 4 ACT · 5 MERCY · 6 Guard · 7 End turn',
   'Attacks and skills cost AP. Guard halves damage.',
   'ACT raises trust. At 100% a foe turns gold and can be spared.',
   'Enter descends stairs once the floor is clear.',
   '0 menu/back · # character · * save & exit',
   'Sparing and killing both shape your ending.',
+  'Chests and bosses hide relics. Achievements pay echoes.',
 ];
 
 function gearLine(gear: Gear | null): string {
@@ -208,16 +214,35 @@ export default function GameSession({ initial, onExit }: Props) {
   };
 
   const endRunToCamp = (finished: RunState) => {
-    setMeta(applyRunEnd(meta, finished));
+    const next = applyRunEnd(meta, finished);
+    const fresh = ACHIEVEMENTS.filter(
+      (entry) => next.achievements.includes(entry.id) && !meta.achievements.includes(entry.id),
+    );
+    setMeta(next);
     setRun(null);
     setMode({ kind: 'none' });
-    goScreen('title');
+    setScreen('title');
+    setCursor(0);
+    setNotice(fresh.length ? `Achievement: ${fresh.map((entry) => entry.name).join(', ')}!` : '');
   };
 
   const startRun = (classId: string, heat: number) => {
     let base = meta;
     if (run) base = applyRunEnd(meta, run);
-    base = { ...base, lastHeat: heat };
+    const played = base.classesPlayed.includes(classId)
+      ? base.classesPlayed
+      : [...base.classesPlayed, classId];
+    base = { ...base, lastHeat: heat, classesPlayed: played };
+    if (played.length >= CLASSES.length && !base.achievements.includes('allclasses')) {
+      const reward = ACHIEVEMENTS.find((entry) => entry.id === 'allclasses');
+      if (reward) {
+        base = {
+          ...base,
+          echoes: base.echoes + reward.echoes,
+          achievements: [...base.achievements, 'allclasses'],
+        };
+      }
+    }
     setMeta(base);
     setRun(newRun(base, classId, heat, newSeed()));
     setMode({ kind: 'none' });
@@ -292,6 +317,11 @@ export default function GameSession({ initial, onExit }: Props) {
         onSelect: () => goScreen('class'),
       },
       { label: 'Upgrades', hint: `${meta.echoes} echoes`, onSelect: () => goScreen('upgrades') },
+      {
+        label: 'Achievements',
+        hint: `${meta.achievements.length}/${ACHIEVEMENTS.length} · echo rewards`,
+        onSelect: () => goScreen('achievements'),
+      },
       { label: 'Codex', hint: `${meta.codex.length}/${ALL_ENEMIES.length} foes`, onSelect: () => goScreen('codex') },
       { label: 'How to play', onSelect: () => goScreen('help') },
       { label: 'Exit to search', onSelect: exitGame },
@@ -301,6 +331,7 @@ export default function GameSession({ initial, onExit }: Props) {
       body: [
         `Echoes ${meta.echoes} · Runs ${meta.runs} · Wins ${meta.wins}`,
         `Best floor ${meta.bestFloor}/${FLOORS} · Heat ${meta.heatUnlocked}/${MAX_HEAT}`,
+        `Achievements ${meta.achievements.length}/${ACHIEVEMENTS.length}`,
         ...(initial.cloud ? [] : ['Cloud unavailable: progress is kept on this device.']),
       ],
       options,
@@ -376,6 +407,23 @@ export default function GameSession({ initial, onExit }: Props) {
     onBack: () => goScreen('title'),
   });
 
+  const achievementsMenu = (): MenuModel => {
+    const entries = ACHIEVEMENTS.map((entry) => {
+      const done = meta.achievements.includes(entry.id);
+      return {
+        label: done ? `✓ ${entry.name}` : entry.name,
+        detail: [`${done ? 'Unlocked' : 'Locked'} · +${entry.echoes} echoes`, entry.desc],
+      };
+    });
+    const current = entries[Math.min(cursor, entries.length - 1)];
+    return {
+      title: `Achievements ${meta.achievements.length}/${ACHIEVEMENTS.length}`,
+      body: current?.detail,
+      options: entries.map((entry) => ({ label: entry.label, onSelect: () => {} })),
+      onBack: () => goScreen('title'),
+    };
+  };
+
   const codexMenu = (): MenuModel => {
     const entries = [
       ...ALL_ENEMIES.map((def) => {
@@ -422,6 +470,8 @@ export default function GameSession({ initial, onExit }: Props) {
         `Charm: ${gearLine(player.gear.charm)}`,
         `Skills: ${player.skills.map((slot) => SKILL_BY_ID[slot.id]?.name ?? slot.id).join(', ') || 'none'}`,
         `Kills ${current.kills + current.bossKills} · Spares ${current.spares + current.bossSpares}`,
+        `Relics: ${current.relics.map((id) => RELIC_BY_ID[id]?.name ?? id).join(', ') || 'none'}`,
+        `Status: ${statusSummary(player) || 'none'}`,
       ],
       options: [{ label: 'Back', onSelect: () => setModeAndCursor({ kind: 'none' }) }],
       onBack: () => setModeAndCursor({ kind: 'none' }),
@@ -445,7 +495,15 @@ export default function GameSession({ initial, onExit }: Props) {
         const equipped = gear ? current.player.gear[gear.slot] : null;
         return {
           title: 'Chest',
-          body: [`Found: ${gearLine(gear)}`, `Current ${gear?.slot ?? ''}: ${gearLine(equipped)}`],
+          body: [
+            `Found: ${gearLine(gear)}`,
+            `Current ${gear?.slot ?? ''}: ${gearLine(equipped)}`,
+            ...(current.chestRelic
+              ? [
+                  `Also: ${RELIC_BY_ID[current.chestRelic]?.name ?? current.chestRelic} — ${RELIC_BY_ID[current.chestRelic]?.desc ?? ''} (yours either way)`,
+                ]
+              : []),
+          ],
           options: [
             { label: 'Equip', onSelect: () => apply(takeChest(current, true)) },
             { label: 'Sell', hint: 'Turn it into gold', onSelect: () => apply(takeChest(current, false)) },
@@ -627,6 +685,7 @@ export default function GameSession({ initial, onExit }: Props) {
     if (screen === 'class') return classMenu();
     if (screen === 'heat') return heatMenu();
     if (screen === 'upgrades') return upgradesMenu();
+    if (screen === 'achievements') return achievementsMenu();
     if (screen === 'codex') return codexMenu();
     if (screen === 'help') return helpMenu(() => goScreen('title'));
     if (run) return runMenu(run);
@@ -792,6 +851,15 @@ export default function GameSession({ initial, onExit }: Props) {
               ? 'Floor clear. Find the stairs (>).'
               : 'All quiet.'}
           {focus && eliteInfo(focus) ? ` · Elite: ${eliteInfo(focus)}` : ''}
+        </div>
+      )}
+
+      {explore && (statusSummary(player) || (focus && statusSummary(focus))) && (
+        <div className="g-statuses" aria-label="Active status effects">
+          {statusSummary(player) ? `You: ${statusSummary(player)}` : ''}
+          {focus && statusSummary(focus)
+            ? `${statusSummary(player) ? ' · ' : ''}${ENEMY_BY_ID[focus.id]?.glyph ?? ''} ${nameOf(focus)}: ${statusSummary(focus)}`
+            : ''}
         </div>
       )}
 
