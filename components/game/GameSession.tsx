@@ -642,6 +642,20 @@ export default function GameSession({ initial, onExit }: Props) {
     option.onSelect();
   };
 
+  /** Menus float above the game as an animated dialog, keeping the board in view. */
+  const menuOverlay = (model: MenuModel) => (
+    <div key={model.title} className="g-overlay" role="dialog" aria-modal="true" aria-label={model.title}>
+      <div className="g-menu-panel">
+        <MenuView menu={model} cursor={cursor} onPick={pick} />
+        {notice && (
+          <div className="g-notice g-overlay-notice" role="status" aria-live="polite">
+            {notice}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   /* ---------- keyboard ---------- */
 
   const handleKey = (key: GameKey) => {
@@ -718,10 +732,11 @@ export default function GameSession({ initial, onExit }: Props) {
     return (
       <section className="game" aria-label="Echo Run">
         {header}
-        {menu && <MenuView menu={menu} cursor={cursor} onPick={pick} />}
-        <div className="g-notice" role="status" aria-live="polite">
-          {notice}
-        </div>
+        {menu ? menuOverlay(menu) : (
+          <div className="g-notice" role="status" aria-live="polite">
+            {notice}
+          </div>
+        )}
       </section>
     );
   }
@@ -780,62 +795,58 @@ export default function GameSession({ initial, onExit }: Props) {
         </div>
       )}
 
-      {menu ? (
-        <MenuView menu={menu} cursor={cursor} onPick={pick} />
+      <ol className="g-log" aria-label="Combat log">
+        {run.log.slice(-3).map((line, index) => (
+          <li key={`${run.turn}-${index}`}>{line}</li>
+        ))}
+      </ol>
+      {targetMode ? (
+        <div className="g-target">
+          <span>
+            {purposeLabel[targetMode.purpose]}: {focus ? nameOf(focus) : ''} ({targetMode.index + 1}/
+            {targetMode.targets.length})
+          </span>
+          <div className="g-target-buttons">
+            <button type="button" className="g-act" onMouseDown={(event) => event.preventDefault()} onClick={() => handleKey('right')}>
+              Next
+            </button>
+            <button type="button" className="g-act primary" onMouseDown={(event) => event.preventDefault()} onClick={() => confirmTarget(run, targetMode)}>
+              OK
+            </button>
+            <button type="button" className="g-act" onMouseDown={(event) => event.preventDefault()} onClick={() => handleKey('back')}>
+              0 Back
+            </button>
+          </div>
+        </div>
       ) : (
-        <>
-          <ol className="g-log" aria-label="Combat log">
-            {run.log.slice(-3).map((line, index) => (
-              <li key={`${run.turn}-${index}`}>{line}</li>
-            ))}
-          </ol>
-          {targetMode ? (
-            <div className="g-target">
-              <span>
-                {purposeLabel[targetMode.purpose]}: {focus ? nameOf(focus) : ''} ({targetMode.index + 1}/
-                {targetMode.targets.length})
-              </span>
-              <div className="g-target-buttons">
-                <button type="button" className="g-act" onMouseDown={(event) => event.preventDefault()} onClick={() => handleKey('right')}>
-                  Next
-                </button>
-                <button type="button" className="g-act primary" onMouseDown={(event) => event.preventDefault()} onClick={() => confirmTarget(run, targetMode)}>
-                  OK
-                </button>
-                <button type="button" className="g-act" onMouseDown={(event) => event.preventDefault()} onClick={() => handleKey('back')}>
-                  0 Back
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="g-actions" role="group" aria-label="Actions">
-              {actions.map((label, index) => (
-                <button
-                  key={label}
-                  type="button"
-                  className="g-act"
-                  aria-keyshortcuts={String(index + 1)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => doAction(run, index + 1)}
-                >
-                  <span className="key-hint">{index + 1}</span>
-                  {label}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="g-act"
-                aria-label="Descend stairs"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => tryDescend(run)}
-              >
-                {'>'}
-              </button>
-            </div>
-          )}
-          <div className="g-foot">{notice || '0 menu · # stats · Enter stairs · * exit'}</div>
-        </>
+        <div className="g-actions" role="group" aria-label="Actions">
+          {actions.map((label, index) => (
+            <button
+              key={label}
+              type="button"
+              className="g-act"
+              aria-keyshortcuts={String(index + 1)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => doAction(run, index + 1)}
+            >
+              <span className="key-hint">{index + 1}</span>
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="g-act"
+            aria-label="Descend stairs"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => tryDescend(run)}
+          >
+            {'>'}
+          </button>
+        </div>
       )}
+      <div className="g-foot">{notice || '0 menu · # stats · Enter stairs · * exit'}</div>
+
+      {menu && menuOverlay(menu)}
 
       <div className="sr-only" role="status" aria-live="polite">
         {notice || lastLog}
