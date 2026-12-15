@@ -11,8 +11,9 @@ import {
   upgradeCost,
   CLASSES,
   ITEMS,
+  ELITE_TRAIT_INFO,
 } from './data';
-import { actOf, genFloor, genGear, genShop, makeEnemy, minionPool } from './generate';
+import { actOf, genFloor, genGear, genShop, makeEnemy, minionPool, rollElite } from './generate';
 import { chance, pick, shuffle } from './rng';
 import {
   FLOORS,
@@ -23,6 +24,7 @@ import {
   MAX_SKILLS,
   type AffixId,
   type Enemy,
+  type Fx,
   type Gear,
   type Intent,
   type IntentKind,
@@ -42,6 +44,9 @@ const DIRS: Pos[] = [
 
 export const dist = (a: Pos, b: Pos) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 const clone = <T>(value: T): T => structuredClone(value);
+
+export const COMBO_BONUS_AT = 3;
+export const comboBonus = (combo: number) => Math.floor(Math.max(0, combo) / COMBO_BONUS_AT);
 
 export const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H;
 export const tileAt = (run: RunState, x: number, y: number): Tile =>
@@ -63,12 +68,24 @@ const isFree = (run: RunState, x: number, y: number) =>
 
 const alive = (run: RunState, enemy: Enemy) => run.enemies.some((item) => item.uid === enemy.uid);
 
-export const nameOf = (enemy: Enemy) => ENEMY_BY_ID[enemy.id]?.name ?? enemy.id;
+export const nameOf = (enemy: Enemy) =>
+  enemy.elite?.name ?? ENEMY_BY_ID[enemy.id]?.name ?? enemy.id;
 
 function log(run: RunState, text: string) {
   run.log.push(text);
   if (run.log.length > 40) run.log.splice(0, run.log.length - 40);
 }
+
+let fxId = 1;
+
+function fx(run: RunState, kind: Fx['kind'], x: number, y: number, text: string) {
+  run.fx.push({ id: fxId++, kind, x, y, text });
+  if (run.fx.length > 12) run.fx.splice(0, run.fx.length - 12);
+}
+
+const bump = (run: RunState, power: number) => {
+  run.shake = Math.max(run.shake, power);
+};
 
 /* ---------- player stats ---------- */
 
@@ -94,7 +111,10 @@ function healPlayer(run: RunState, amount: number) {
   const player = run.player;
   const before = player.hp;
   player.hp = Math.min(maxHpOf(player), player.hp + Math.max(0, Math.round(amount)));
-  if (player.hp > before) log(run, `+${player.hp - before} HP.`);
+  if (player.hp > before) {
+    fx(run, 'heal', player.x, player.y, `+${player.hp - before}`);
+    log(run, `+${player.hp - before} HP.`);
+  }
 }
 
 /* ---------- new run ---------- */
@@ -166,6 +186,10 @@ export function newRun(meta: MetaState, classId: string, heat: number, seed: num
     seen: [],
     ending: null,
     mods: { xp: up('insight') * 0.1, trust: up('diplomat') * 0.1, lucky: up('lucky') },
+    combo: 0,
+    bestCombo: 0,
+    fx: [],
+    shake: 0,
   };
   if (up('tutor')) {
     const extra = shuffle(run, SKILLS).find((skill) => !cls.skills.includes(skill.id));
@@ -195,6 +219,9 @@ function enterFloor(run: RunState) {
     if (boss) log(run, `${nameOf(boss)} blocks the way.`);
   } else {
     log(run, `Floor ${run.floor}.`);
+    const elites = run.enemies.filter((enemy) => enemy.elite);
+    if (elites.length === 1) log(run, `${nameOf(elites[0])} prowls here!`);
+    else if (elites.length > 1) log(run, `${elites.length} elite foes prowl here!`);
   }
   planIntents(run);
 }
@@ -218,7 +245,15 @@ function hurtPlayer(run: RunState, raw: number, source?: Enemy, pierce = false) 
     damage -= absorbed;
   }
   player.hp -= damage;
-  log(run, `${source ? nameOf(source) : 'Hazard'} hits you for ${damage}.`);
+  if (damage > 0) {
+    fx(run, 'dmg', player.x, player.y, `-${damage}`);
+    bump(run, 2);
+    run.combo = 0;
+    log(run, `${source ? nameOf(source) : 'Hazard'} hits you for ${damage}. Combo lost!`);
+  } else {
+    fx(run, 'block', player.x, player.y, 'BLOCK');
+    log(run, `${source ? nameOf(source) : 'Hazard'} finds no way through.`);
+  }
   const thorns = affixTotal(player, 'thorns');
   if (source && thorns > 0 && alive(run, source)) hurtEnemy(run, source, thorns, true);
   if (player.hp <= 0) die(run);
@@ -243,13 +278,18 @@ function resolve(run: RunState, enemy: Enemy, outcome: Outcome) {
   run.enemies = run.enemies.filter((item) => item.uid !== enemy.uid);
   const greed = 1 + affixTotal(run.player, 'greed') / 100;
   if (outcome === 'spare') {
-    run.player.gold += Math.round(def.gold * greed);
+    const gold = Math.round(def.gold * greed);
+    run.player.gold += gold;
+    fx(run, 'gold', enemy.x, enemy.y, `+${gold}g`);
     gainXp(run, Math.ceil(def.xp * 0.7));
     if (enemy.boss) run.bossSpares++;
     else run.spares++;
     log(run, def.spare);
   } else {
-    run.player.gold += Math.round(def.gold * greed * (outcome === 'fallen' ? 0.5 : 1));
+    const mult = outcome === 'fallen' ? 0.5 : 1;
+    const gold = Math.round(def.gold * greed * mult);
+    run.player.gold += gold;
+    fx(run, 'gold', enemy.x, enemy.y, `+${gold}g`);
     gainXp(run, def.xp);
     if (outcome === 'fallen') {
       run.fallen++;
@@ -295,9 +335,43 @@ function hurtEnemy(run: RunState, enemy: Enemy, amount: number, byPlayer: boolea
     damage *= 2;
     enemy.marked = false;
   }
+  if (enemy.elite?.traits.includes('shielded')) {
+    enemy.elite = { ...enemy.elite, traits: enemy.elite.traits.filter((trait) => trait !== 'shielded') };
+    fx(run, 'block', enemy.x, enemy.y, 'WARDED');
+    return 0;
+  }
   enemy.hp -= damage;
-  if (byPlayer) enemy.trust = Math.max(0, enemy.trust - 15);
-  if (enemy.hp <= 0) resolve(run, enemy, byPlayer ? 'kill' : 'fallen');
+  if (byPlayer) {
+    enemy.trust = Math.max(0, enemy.trust - 15);
+    run.combo++;
+    run.bestCombo = Math.max(run.bestCombo, run.combo);
+    if (run.combo % COMBO_BONUS_AT === 0) {
+      fx(run, 'xp', run.player.x, run.player.y, `x${run.combo} COMBO!`);
+      log(run, `Combo x${run.combo}! Bonus damage flows.`);
+    }
+  }
+  if (
+    enemy.boss &&
+    !enemy.enraged &&
+    enemy.hp > 0 &&
+    enemy.hp <= enemy.maxHp / 2
+  ) {
+    enemy.enraged = true;
+    enemy.atk += 2;
+    bump(run, 5);
+    log(run, `${nameOf(enemy)} ENRAGES! ATK +2.`);
+  }
+  if (enemy.hp <= 0) {
+    fx(run, 'dmg', enemy.x, enemy.y, 'X');
+    bump(run, enemy.boss ? 6 : 3);
+    if (!enemy.boss && enemy.elite) {
+      log(run, `The ${nameOf(enemy)} falls!`);
+      run.player.gold += 5;
+    }
+    resolve(run, enemy, byPlayer ? 'kill' : 'fallen');
+  } else if (byPlayer) {
+    fx(run, 'dmg', enemy.x, enemy.y, `-${damage}`);
+  }
   return damage;
 }
 
@@ -362,13 +436,18 @@ function playerHit(run: RunState, enemy: Enemy, mult: number): number {
   if (!alive(run, enemy)) return 0;
   const player = run.player;
   let damage = Math.max(1, Math.round(atkOf(player) * mult));
+  const bonus = comboBonus(run.combo);
+  if (bonus > 0) damage += bonus;
   if (chance(run, affixTotal(player, 'crit') / 100)) {
     damage *= 2;
     log(run, 'Critical!');
   }
   const name = nameOf(enemy);
   const dealt = hurtEnemy(run, enemy, damage, true);
-  if (alive(run, enemy)) log(run, `You hit ${name} for ${dealt}.`);
+  if (dealt > 0 && alive(run, enemy)) {
+    fx(run, 'dmg', enemy.x, enemy.y, `-${dealt}`);
+    bump(run, 1);
+  }
   const steal = affixTotal(player, 'lifesteal');
   if (steal > 0 && dealt > 0) player.hp = Math.min(maxHpOf(player), player.hp + steal);
   return dealt;
@@ -444,8 +523,9 @@ function planOne(run: RunState, enemy: Enemy) {
   const player = run.player;
   const kind = pickPattern(run, enemy);
   const range = def.range;
+  const speed = def.speed + (enemy.elite?.traits.includes('swift') ? 1 : 0);
 
-  for (let step = 0; step < def.speed; step++) {
+  for (let step = 0; step < speed; step++) {
     const d = dist(enemy, player);
     if (kind === 'heal' || kind === 'summon') break;
     if (kind === 'strike') {
@@ -572,15 +652,13 @@ function endTurn(run: RunState) {
 function openLevelUp(run: RunState) {
   const player = run.player;
   const owned = new Set(player.skills.map((skill) => skill.id));
-  const pool: string[] = ['hp', 'atk', 'def', 'heal', 'gold'];
+  const pool: string[] = ['hp', 'atk', 'def', 'heal', 'gold', 'ap'];
   if (player.skills.length < MAX_SKILLS) {
     for (const skill of shuffle(run, SKILLS.filter((item) => !owned.has(item.id))).slice(0, 3)) {
       pool.push(`skill:${skill.id}`);
     }
   }
   pool.push(`item:${pick(run, ITEMS.filter((item) => item.id !== 'letter')).id}`);
-  const cls = CLASS_BY_ID[player.classId];
-  if (player.level >= 6 && player.maxAp <= cls.ap) pool.push('ap');
   run.offers = shuffle(run, pool).slice(0, 3);
   run.phase = 'levelup';
 }
@@ -719,7 +797,10 @@ export function useSkill(source: RunState, slotIndex: number, uid?: number): Run
     if (def.heal) healPlayer(run, maxHpOf(player) * def.heal);
     if (def.shield) player.shield += def.shield;
     if (def.buff) player.buffAtk += def.buff;
-    if (def.ap) player.ap += def.ap;
+    if (def.ap) {
+      player.ap += def.ap;
+      fx(run, 'xp', player.x, player.y, `+${def.ap} AP`);
+    }
     if (def.allAdjacent) {
       const targets = run.enemies.filter((enemy) => dist(enemy, player) === 1);
       if (!targets.length) log(run, 'Nothing adjacent.');
@@ -774,6 +855,28 @@ export function useSkill(source: RunState, slotIndex: number, uid?: number): Run
     if (def.mark) {
       enemy.marked = true;
       log(run, `${nameOf(enemy)} is exposed.`);
+    }
+    if (def.synergy) {
+      const bonus = run.combo * 2;
+      if (bonus > 0) log(run, `Momentum rides your combo x${run.combo}.`);
+      const boosted = (def.dmg ?? 1) + bonus * 0.25;
+      const dealt = playerHit(run, enemy, boosted);
+      if (def.lifesteal) healPlayer(run, dealt);
+      slot.cd = def.cd;
+      spend(run, 1);
+      return settle(run);
+    }
+    if (def.combo) {
+      const strikes = Math.max(1, player.ap + comboBonus(run.combo));
+      log(run, `${def.name}: ${strikes} hits!`);
+      let total = 0;
+      for (let hit = 0; hit < strikes && alive(run, enemy); hit++) {
+        total += playerHit(run, enemy, def.dmg ?? 1);
+      }
+      if (total > 0) bump(run, 2);
+      slot.cd = def.cd;
+      spend(run, 1);
+      return settle(run);
     }
     if (def.dmg) {
       const mult = def.execute && enemy.hp <= enemy.maxHp / 2 ? def.dmg * 3 : def.dmg;
@@ -875,6 +978,43 @@ export function useItem(source: RunState, index: number, uid?: number): RunState
         addTrust(run, enemy!, 100);
       }
       break;
+    case 'spark': {
+      const near = run.enemies.filter((item) => dist(item, player) <= 2);
+      log(run, 'The bottle shatters — sparks arc everywhere!');
+      bump(run, 3);
+      for (const target of near) hurtEnemy(run, target, 6, true);
+      break;
+    }
+    case 'bloodstone': {
+      player.hp = Math.max(1, player.hp - 4);
+      fx(run, 'dmg', player.x, player.y, '-4');
+      log(run, 'The stone drinks. Every foe bleeds.');
+      bump(run, 3);
+      for (const target of [...run.enemies]) hurtEnemy(run, target, 3, true);
+      break;
+    }
+    case 'focus':
+      player.ap += 3;
+      fx(run, 'xp', player.x, player.y, '+3 AP');
+      log(run, 'Your mind sharpens. +3 AP this turn.');
+      break;
+    case 'trapkit': {
+      const tile = tileAt(run, player.x, player.y);
+      if (tile !== '.') {
+        log(run, 'Needs plain floor under you.');
+        return run;
+      }
+      setTile(run, player.x, player.y, '~');
+      log(run, 'You rig a spike trap at your feet and step off.');
+      const spot = DIRS.map((dir) => ({ x: player.x + dir.x, y: player.y + dir.y })).find((pos) =>
+        isFree(run, pos.x, pos.y) && tileAt(run, pos.x, pos.y) === '.',
+      );
+      if (spot) {
+        player.x = spot.x;
+        player.y = spot.y;
+      }
+      break;
+    }
   }
   player.items.splice(index, 1);
   spend(run, 1);
@@ -1129,9 +1269,15 @@ const INTENT_LABEL: Record<IntentKind, string> = {
 export function describeIntent(enemy: Enemy): string {
   if (enemy.trust >= 100) return 'Hesitating';
   if (enemy.stun > 0) return 'Stunned';
+  if (enemy.enraged) return 'ENRAGED';
   if (!enemy.intent) return 'Moving';
   const { kind, dmg } = enemy.intent;
   return kind === 'heal' || kind === 'summon' ? INTENT_LABEL[kind] : `${INTENT_LABEL[kind]} ${dmg}`;
+}
+
+export function eliteInfo(enemy: Enemy): string | null {
+  if (!enemy.elite) return null;
+  return enemy.elite.traits.map((trait) => ELITE_TRAIT_INFO[trait] ?? trait).join(', ');
 }
 
 /* ---------- meta ---------- */

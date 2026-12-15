@@ -2,7 +2,7 @@
 
 import { ENEMY_BY_ID } from '@/lib/game/data';
 import { canSpare, dangerSet, enemyAt, tileAt } from '@/lib/game/engine';
-import { GRID_H, GRID_W, type RunState } from '@/lib/game/types';
+import { GRID_H, GRID_W, type Fx, type RunState } from '@/lib/game/types';
 
 const TILE_GLYPH: Record<string, string> = {
   '.': '·',
@@ -15,13 +15,24 @@ const TILE_GLYPH: Record<string, string> = {
   '?': '?',
 };
 
+const FX_CLASS: Record<Fx['kind'], string> = {
+  dmg: 'fx-dmg',
+  crit: 'fx-crit',
+  heal: 'fx-heal',
+  block: 'fx-block',
+  trust: 'fx-trust',
+  gold: 'fx-gold',
+  xp: 'fx-xp',
+};
+
 interface Props {
   run: RunState;
   focusUid: number | null;
   targetable: Set<number>;
+  fxKey: number;
 }
 
-export default function Board({ run, focusUid, targetable }: Props) {
+export default function Board({ run, focusUid, targetable, fxKey }: Props) {
   const danger = dangerSet(run);
   const focused = run.enemies.find((enemy) => enemy.uid === focusUid) ?? null;
   const focusDanger = new Set((focused?.intent?.tiles ?? []).map((tile) => `${tile.x},${tile.y}`));
@@ -42,6 +53,8 @@ export default function Board({ run, focusUid, targetable }: Props) {
         glyph = ENEMY_BY_ID[enemy.id]?.glyph ?? 'e';
         classes.push('enemy');
         if (enemy.boss) classes.push('boss');
+        if (enemy.elite) classes.push('elite');
+        if (enemy.enraged) classes.push('enraged');
         if (canSpare(enemy)) classes.push('calm');
         if (enemy.stun > 0) classes.push('stunned');
         if (targetable.has(enemy.uid)) classes.push('targetable');
@@ -60,9 +73,23 @@ export default function Board({ run, focusUid, targetable }: Props) {
     }
   }
 
+  const sparks = run.fx.map((entry) => (
+    <span
+      key={`${fxKey}-${entry.id}`}
+      className={`fx ${FX_CLASS[entry.kind]}`}
+      style={{
+        left: `${((entry.x + 0.5) / GRID_W) * 100}%`,
+        top: `${((entry.y + 0.3) / GRID_H) * 100}%`,
+      }}
+    >
+      {entry.text}
+    </span>
+  ));
+
   return (
-    <div className="board" aria-hidden="true">
+    <div className={`board${run.shake > 0 ? ` shake shake-${Math.min(3, run.shake)}` : ''}`} aria-hidden="true">
       {cells}
+      {sparks}
     </div>
   );
 }

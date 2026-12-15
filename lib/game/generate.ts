@@ -1,6 +1,7 @@
 import {
   AFFIX_RANGE,
   BOSSES,
+  ELITE_COUNT,
   ENEMIES,
   GEAR_NAMES,
   ITEMS,
@@ -12,6 +13,8 @@ import {
   GRID_H,
   GRID_W,
   type AffixId,
+  type Elite,
+  type EliteTrait,
   type Enemy,
   type Gear,
   type GearSlot,
@@ -53,15 +56,36 @@ export function genGear(run: RunState, minimum = 0, slot?: GearSlot): Gear {
   return { name, slot: chosen, rarity, atk, def, hp, affixes };
 }
 
-export function makeEnemy(run: RunState, def: EnemyDef, x: number, y: number): Enemy {
+const TRAITS: EliteTrait[] = ['swift', 'brutal', 'tough', 'shielded'];
+
+export function rollElite(run: RunState, def: EnemyDef): Elite | null {
+  if (def.boss) return null;
+  const chance = run.floor >= 25 ? 0.5 : run.floor >= 15 ? 0.3 : run.floor >= 6 ? 0.18 : 0.06;
+  const boosted = chance + run.heat * 0.04;
+  if (!chance(run, Math.min(0.7, boosted))) return null;
+  const traitCount = ELITE_COUNT[Math.min(4, 1 + Math.floor(run.heat / 3))] ?? 1;
+  const traits = shuffle(run, TRAITS).slice(0, Math.min(traitCount, 2));
+  const name = traits.map((trait) => ELITE_PREFIX[trait]).join('');
+  return { traits, name: `${name}${def.name}`.trim() };
+}
+
+export function makeEnemy(
+  run: RunState,
+  def: EnemyDef,
+  x: number,
+  y: number,
+  elite: Elite | null = null,
+): Enemy {
   const step = (run.floor - 1) % 5;
   const hpScale = def.boss ? 1 + run.heat * 0.12 : 1 + step * 0.08 + run.heat * 0.1;
-  const maxHp = Math.round(def.hp * hpScale);
   const atk =
     def.atk +
     Math.floor((run.floor - 1) / 5) +
     (def.boss ? 0 : Math.floor(step / 2)) +
     Math.floor(run.heat / 2);
+  const eliteHp = elite ? elite.traits.filter((trait) => trait === 'tough').length * 0.5 : 0;
+  const eliteAtk = elite ? elite.traits.filter((trait) => trait === 'brutal').length * 2 : 0;
+  const maxHp = Math.round(def.hp * hpScale * (1 + eliteHp));
   const uid = run.nextUid++;
   return {
     uid,
@@ -70,7 +94,7 @@ export function makeEnemy(run: RunState, def: EnemyDef, x: number, y: number): E
     y,
     hp: maxHp,
     maxHp,
-    atk,
+    atk: atk + eliteAtk,
     trust: 0,
     angry: false,
     stun: 0,
@@ -78,6 +102,8 @@ export function makeEnemy(run: RunState, def: EnemyDef, x: number, y: number): E
     intent: null,
     actsUsed: [],
     boss: Boolean(def.boss),
+    elite,
+    enraged: false,
   };
 }
 
@@ -175,12 +201,19 @@ export function genFloor(run: RunState) {
     run.enemies.push(makeEnemy(run, def, spot.x, spot.y));
     const minion = openSpot(3);
     if (minion) run.enemies.push(makeEnemy(run, pick(run, pool), minion.x, minion.y));
+    const second = openSpot(3);
+    if (second && (run.heat >= 4 || run.floor >= 15)) {
+      run.enemies.push(makeEnemy(run, pick(run, pool), second.x, second.y));
+    }
   } else {
-    const heatExtra = (run.heat >= 3 ? 1 : 0) + (run.heat >= 6 ? 1 : 0) + (run.heat >= 9 ? 1 : 0);
-    const count = Math.min(6, 2 + Math.floor((run.floor - 1) / 6) + heatExtra);
+    const heatExtra = (run.heat >= 3 ? 1 : 0) + (run.heat >= 5 ? 1 : 0) + (run.heat >= 7 ? 1 : 0) + (run.heat >= 9 ? 1 : 0);
+    const count = Math.min(7, 3 + Math.floor((run.floor - 1) / 6) + heatExtra);
     for (let i = 0; i < count; i++) {
       const spot = openSpot(3);
-      if (spot) run.enemies.push(makeEnemy(run, pick(run, pool), spot.x, spot.y));
+      if (spot) {
+        const def = pick(run, pool);
+        run.enemies.push(makeEnemy(run, def, spot.x, spot.y, rollElite(run, def)));
+      }
     }
   }
 

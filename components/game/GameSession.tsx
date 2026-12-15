@@ -30,10 +30,12 @@ import {
   check,
   chooseEvent,
   chooseLevel,
+  comboBonus,
   defOf,
   descend,
   describeIntent,
   dist,
+  eliteInfo,
   enemiesInRange,
   guard,
   itemRange,
@@ -137,6 +139,7 @@ export default function GameSession({ initial, onExit }: Props) {
   const [pendingClass, setPendingClass] = useState('wanderer');
   const [notice, setNotice] = useState('');
   const [saveState, setSaveState] = useState<SaveState>(initial.cloud ? 'saved' : 'offline');
+  const [fxKey, setFxKey] = useState(0);
   const skipFirstSave = useRef(true);
   // Always points at the newest state, including between renders.
   const latest = useRef({ meta, run });
@@ -192,6 +195,7 @@ export default function GameSession({ initial, onExit }: Props) {
     setMode({ kind: 'none' });
     setCursor(0);
     setNotice('');
+    setFxKey((key) => key + 1);
   };
 
   const exitGame = () => {
@@ -756,17 +760,21 @@ export default function GameSession({ initial, onExit }: Props) {
         <span>F{run.floor}</span>
         <span>{player.gold}g</span>
         <span>Lv{player.level}</span>
+        <span className={`g-combo${comboBonus(run.combo) > 0 ? ' hot' : ''}`}>
+          {run.combo > 0 ? `×${run.combo}` : '—'}
+        </span>
       </div>
 
-      {explore && <Board run={run} focusUid={focusUid} targetable={targetable} />}
+      {explore && <Board run={run} focusUid={focusUid} targetable={targetable} fxKey={fxKey} />}
 
       {explore && (
-        <div className="g-info">
+        <div className={`g-info${focus?.enraged ? ' enraged-line' : ''}`}>
           {focus
             ? `${ENEMY_BY_ID[focus.id]?.glyph ?? ''} ${nameOf(focus)} ${focus.hp}/${focus.maxHp} · ${describeIntent(focus)} · trust ${Math.min(100, focus.trust)}%`
             : run.cleared
               ? 'Floor clear. Find the stairs (>).'
               : 'All quiet.'}
+          {focus && eliteInfo(focus) ? ` · Elite: ${eliteInfo(focus)}` : ''}
         </div>
       )}
 

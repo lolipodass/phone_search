@@ -256,6 +256,12 @@ export interface SkillDef {
   ap?: number;
   buff?: number;
   cancelIntent?: boolean;
+  /** Each unspent AP left this turn adds bonus damage (multiplier per AP). */
+  combo?: number;
+  /** Also grants +N AP after use (Chain skills). */
+  apGain?: number;
+  /** Damage scales with the player's current combo counter. */
+  synergy?: boolean;
 }
 
 export const SKILLS: SkillDef[] = [
@@ -282,6 +288,13 @@ export const SKILLS: SkillDef[] = [
   { id: 'secondwind', name: 'Second Wind', desc: 'Heal 15% and +3 shield.', cd: 4, target: 'self', range: 0, heal: 0.15, shield: 3 },
   { id: 'expose', name: 'Expose', desc: 'Next hit on foe deals double.', cd: 2, target: 'enemy', range: 4, mark: true },
   { id: 'calm', name: 'Calm', desc: 'Cancel intent, +15 trust.', cd: 3, target: 'enemy', range: 3, cancelIntent: true, trust: 15 },
+  { id: 'flurry', name: 'Flurry', desc: 'Hit once per unspent AP.', cd: 3, target: 'enemy', range: 1, dmg: 0.7, combo: 1 },
+  { id: 'chainbolt', name: 'Chain Bolt', desc: 'Hit 3 foes in line 4.', cd: 4, target: 'enemy', range: 4, dmg: 0.8, aoe: true },
+  { id: 'momentum', name: 'Momentum', desc: 'Damage grows with your combo.', cd: 3, target: 'enemy', range: 2, dmg: 0.5, synergy: true },
+  { id: 'warriorpath', name: 'Warrior’s Path', desc: 'Lunge, mark, and strike.', cd: 4, target: 'enemy', range: 3, dmg: 1, lunge: true, mark: true },
+  { id: 'ironheart', name: 'Iron Heart', desc: 'Heal 10%, +4 shield.', cd: 4, target: 'self', range: 0, heal: 0.1, shield: 4 },
+  { id: 'adrenaline', name: 'Adrenaline', desc: '+2 AP this turn.', cd: 5, target: 'self', range: 0, ap: 2 },
+  { id: 'hemorrhage', name: 'Hemorrhage', desc: 'Triple hit vs elites, double vs bosses.', cd: 4, target: 'enemy', range: 1, dmg: 0.6, hits: 3 },
 ];
 
 export const SKILL_BY_ID: Record<string, SkillDef> = Object.fromEntries(
@@ -308,6 +321,10 @@ export const ITEMS: ItemDef[] = [
   { id: 'powder', name: 'Stun Powder', desc: 'Stun a foe, cancel intent.', price: 14, target: 'enemy', range: 3 },
   { id: 'phase', name: 'Phase Stone', desc: 'Teleport to a safe tile.', price: 18, target: 'self', range: 0 },
   { id: 'letter', name: 'Kind Letter', desc: 'A non-boss foe accepts mercy.', price: 45, target: 'enemy', range: 5 },
+  { id: 'spark', name: 'Spark Bottle', desc: '6 dmg to all foes within 2.', price: 30, target: 'self', range: 0 },
+  { id: 'bloodstone', name: 'Bloodstone', desc: 'Deal 3 to every foe for 4 HP.', price: 26, target: 'self', range: 0 },
+  { id: 'focus', name: 'Focus Tonic', desc: '+3 AP this turn.', price: 20, target: 'self', range: 0 },
+  { id: 'trapkit', name: 'Trap Kit', desc: 'Place spikes on a floor tile.', price: 18, target: 'self', range: 0 },
 ];
 
 export const ITEM_BY_ID: Record<string, ItemDef> = Object.fromEntries(
@@ -412,6 +429,22 @@ export const GEAR_NAMES: Record<GearSlot, string[][]> = {
 };
 
 export const RARITY_PREFIX = ['', 'Fine ', 'Storied ', 'Mythic '];
+
+export const ELITE_PREFIX: Record<string, string> = {
+  swift: 'Swift ',
+  brutal: 'Brutal ',
+  tough: 'Iron ',
+  shielded: 'Warded ',
+};
+
+export const ELITE_COUNT: Record<number, number> = { 1: 1, 2: 2, 3: 3, 4: 4 };
+
+export const ELITE_TRAIT_INFO: Record<string, string> = {
+  swift: 'moves twice',
+  brutal: '+2 ATK',
+  tough: '+50% HP',
+  shielded: 'blocks first hit each turn',
+};
 
 export interface EventChoice {
   label: string;

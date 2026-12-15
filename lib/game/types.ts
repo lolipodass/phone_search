@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const GRID_W = 9;
 export const GRID_H = 7;
 export const FLOORS = 25;
@@ -15,6 +15,28 @@ export interface Pos {
 export type Tile = '.' | '#' | '>' | '~' | '$' | '+' | 'S' | '?';
 
 export type IntentKind = 'strike' | 'line' | 'burst' | 'shot' | 'heal' | 'summon';
+
+/** Elite modifiers chosen at spawn. Multiple can stack on one foe. */
+export type EliteTrait = 'swift' | 'brutal' | 'tough' | 'shielded';
+
+export interface Elite {
+  traits: EliteTrait[];
+  name: string;
+}
+
+/** One floating damage/heal number on the board. */
+export interface Fx {
+  id: number;
+  kind: 'dmg' | 'crit' | 'heal' | 'block' | 'trust' | 'gold' | 'xp';
+  x: number;
+  y: number;
+  text: string;
+}
+
+/** Screen shake strength for the latest action, in pixels. */
+export interface Shake {
+  power: number;
+}
 
 export interface Intent {
   kind: IntentKind;
@@ -37,6 +59,8 @@ export interface Enemy {
   intent: Intent | null;
   actsUsed: number[];
   boss: boolean;
+  elite: Elite | null;
+  enraged: boolean;
 }
 
 export type AffixId =
@@ -136,6 +160,10 @@ export interface RunState {
   seen: string[];
   ending: string | null;
   mods: { xp: number; trust: number; lucky: number };
+  combo: number;
+  bestCombo: number;
+  fx: Fx[];
+  shake: number;
 }
 
 export interface MetaState {
