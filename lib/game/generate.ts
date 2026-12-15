@@ -2,6 +2,7 @@ import {
   AFFIX_RANGE,
   BOSSES,
   ELITE_COUNT,
+  ELITE_PREFIX,
   ENEMIES,
   GEAR_NAMES,
   ITEMS,
@@ -60,8 +61,8 @@ const TRAITS: EliteTrait[] = ['swift', 'brutal', 'tough', 'shielded'];
 
 export function rollElite(run: RunState, def: EnemyDef): Elite | null {
   if (def.boss) return null;
-  const chance = run.floor >= 25 ? 0.5 : run.floor >= 15 ? 0.3 : run.floor >= 6 ? 0.18 : 0.06;
-  const boosted = chance + run.heat * 0.04;
+  const eliteChance = run.floor >= 25 ? 0.5 : run.floor >= 15 ? 0.3 : run.floor >= 6 ? 0.18 : 0.06;
+  const boosted = eliteChance + run.heat * 0.04;
   if (!chance(run, Math.min(0.7, boosted))) return null;
   const traitCount = ELITE_COUNT[Math.min(4, 1 + Math.floor(run.heat / 3))] ?? 1;
   const traits = shuffle(run, TRAITS).slice(0, Math.min(traitCount, 2));
