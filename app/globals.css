@@ -692,6 +692,64 @@ button {
   text-overflow: ellipsis;
 }
 
+.g-active {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 1.1em;
+  padding: 0 3px;
+  font-size: 0.8em;
+}
+
+.g-active .stance {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.g-active .stance-steady {
+  color: #74c0fc;
+  border-color: #74c0fc;
+}
+.g-active .stance-aggressive {
+  color: #ffd166;
+  border-color: #ffd166;
+}
+.g-active .stance-reckless {
+  color: #ff6b6b;
+  border-color: #ff6b6b;
+  font-weight: 700;
+}
+.g-active .surge {
+  color: #b197fc;
+  letter-spacing: 0.05em;
+}
+.g-active .hazard-warn {
+  margin-left: auto;
+  color: #ff9f43;
+  font-weight: 700;
+}
+
+.cell.hazard-warn {
+  box-shadow: inset 0 0 0 2px rgba(255, 159, 67, 0.5);
+}
+.cell.hazard-soon {
+  background: rgba(255, 107, 107, 0.45);
+  box-shadow: inset 0 0 0 2px #ff9f43;
+}
+.cell.enemy.charging {
+  animation: charge-pulse 0.6s ease-in-out infinite;
+  color: #ff9f43;
+}
+@keyframes charge-pulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 2px rgba(255, 159, 67, 0.4);
+  }
+  50% {
+    box-shadow: inset 0 0 0 3px #ff9f43;
+  }
+}
+
 /* floating fx numbers */
 .board {
   position: relative;

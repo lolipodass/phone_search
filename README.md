@@ -118,13 +118,17 @@ Saves are written a moment after any change, on exit, and when the tab is hidden
 
 ## Echo Run gameplay
 
-Turns are AP-based and enemy attacks are telegraphed in red on the board. Step out of danger or cancel an intent with a skill. Damage-over-time (Burn, Poison, Bleed) ticks after enemy actions; Weak reduces damage dealt, Vulnerable increases damage taken, and Slow/Haste change how far a foe moves before telegraphing. Ranged foes back away if you close in, and bosses act faster once enraged.
+Turns are AP-based and enemy attacks are telegraphed in red on the board. Step out of danger or cancel an intent with a skill. Damage-over-time (Burn, Poison, Bleed) ticks after enemy actions; Weak reduces damage dealt, Vulnerable increases damage taken, and Slow/Haste change how far a foe moves before telegraphing. Ranged foes back away if you close in; armored foes shrug off small hits; bosses act faster once enraged.
 
-- **Relics** are passive boons found in chests, dropped by bosses, and occasionally offered on level-up. They change how a run plays (burn on hit, extra AP, heal on kill, survive a lethal blow, and more). Your collection is listed on the `#` character sheet.
+- **Surge (key `8`)** is an active resource built by hitting foes. Spending 3 charges bursts every foe within 2 tiles, grants +2 AP and +2 ATK, clears your ailments, and makes you immune to new statuses for one enemy phase. **This is when relics fire** — Ember Heart burns, Venom Fang poisons, Ward Stone shields, Swift Boots add AP, and so on. Nothing is automatic: choosing the moment is the decision.
+- **Stance (key `9`)** cycles Steady (+1 DEF) → Aggressive (+2 ATK) → Reckless (+4 ATK, −1 DEF, +25% damage taken). Switching is free; living with the trade-off is not. Switch Aggressive to finish a foe, Steady before a beacon, Reckless when you need a burst.
+- **Hazard waves** mark a full row or column two turns ahead, then sweep it for heavy true damage plus Burn or Slow. Enemies can be caught in it too, so you can lure them onto the line.
+- **Boss charges** telegraph a nine-tile slam one turn before it lands. Either leave the marked footprint or land a single 4+ damage hit to disrupt it — light chip damage will not save you.
+- **Relics** are found in chests, dropped by bosses, and occasionally offered on level-up. Their descriptions all begin with "Surge:" so their value depends on your timing. Your collection is listed on the `#` character sheet.
 - **Achievements** are meta goals (win without killing, reach a x10 combo, win at heat 5, carry three relics, and so on). Each pays echoes once; browse them from the title menu. Echoes buy permanent upgrades and unlock the Mystic, Echo, Pyromancer, and Alchemist classes.
-- New skills apply or clear statuses, new items cover fire, poison, and chains, and foes such as the Mire Leech and Cinder Saint inflict ailments of their own. Their attacks say what they will inflict in the info line.
+- Foes are tougher than before: more enemies per floor, more HP/ATK scaling, armor on bruisers and bosses, less campfire healing, and wave hazards from floor 6 onward.
 
-Save version 3 adds statuses/relics/achievements. Existing meta progress migrates automatically, but an in-progress run saved by an older engine is discarded on load (start a new one).
+Save version 4 adds active systems and retuned relics. Existing meta progress migrates automatically, but an in-progress run saved by an older engine is discarded on load (start a new one).
 
 ## Notes
 

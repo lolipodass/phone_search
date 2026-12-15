@@ -8,6 +8,8 @@ import {
   ITEM_BY_ID,
   RELICS,
   RELIC_BY_ID,
+  STANCES,
+  STANCE_ORDER,
   SKILL_BY_ID,
   SKILLS,
   UPGRADES,
@@ -17,7 +19,7 @@ import {
   ELITE_TRAIT_INFO,
 } from './data';
 import { actOf, genFloor, genGear, genShop, makeEnemy, minionPool, rollElite } from './generate';
-import { chance, pick, shuffle } from './rng';
+import { chance, int, pick, shuffle } from './rng';
 import {
   FLOORS,
   GRID_H,
@@ -101,6 +103,13 @@ export function applySpecs(holder: StatusHolder, spec?: StatusSpec | StatusSpec[
 
 export function clearStatuses(holder: StatusHolder) {
   for (const id of Object.keys(holder.statuses) as StatusId[]) delete holder.statuses[id];
+}
+
+/** Cleanse effects remove harm, not helpful haste/regen. */
+export function clearHarmfulStatuses(holder: StatusHolder) {
+  for (const id of [...DOT_STATUSES, 'weak', 'vulnerable', 'slow'] as StatusId[]) {
+    delete holder.statuses[id];
+  }
 }
 
 /** Short readout for the info bar, e.g. "Burn3 Weak1". */
@@ -187,8 +196,12 @@ const gearSum = (player: Player, key: 'atk' | 'def' | 'hp') =>
   Object.values(player.gear).reduce((sum, gear) => sum + (gear ? gear[key] : 0), 0);
 
 export const atkOf = (player: Player) =>
-  player.baseAtk + gearSum(player, 'atk') + player.buffAtk + player.floorAtk;
-export const defOf = (player: Player) => player.baseDef + gearSum(player, 'def');
+  player.baseAtk +
+  gearSum(player, 'atk') +
+  player.buffAtk +
+  player.floorAtk +
+  STANCES[player.stance].atk;
+export const defOf = (player: Player) => player.baseDef + gearSum(player, 'def') + STANCES[player.stance].def;
 export const maxHpOf = (player: Player) => player.baseHp + gearSum(player, 'hp');
 export const xpNeed = (level: number) => 8 + level * 6;
 
@@ -255,6 +268,10 @@ export function newRun(meta: MetaState, classId: string, heat: number, seed: num
       buffAtk: 0,
       floorAtk: 0,
       statuses: {},
+      stance: 'steady',
+      surge: 2,
+      maxSurge: 6,
+      statusImmune: false,
     },
     enemies: [],
     nextUid: 1,
@@ -279,6 +296,7 @@ export function newRun(meta: MetaState, classId: string, heat: number, seed: num
     relics: [],
     flags: [],
     chestRelic: null,
+    hazard: null,
     fx: [],
     shake: 0,
   };
@@ -292,6 +310,25 @@ export function newRun(meta: MetaState, classId: string, heat: number, seed: num
   return run;
 }
 
+/** A full row or column is marked two turns ahead, then sweeps the board. */
+function scheduleHazard(run: RunState) {
+  run.hazard = null;
+  if (run.floor < 6 && run.heat < 4) return;
+  if (!chance(run, 0.5)) return;
+  const horizontal = chance(run, 0.5);
+  const index = horizontal ? int(run, 0, GRID_H - 1) : int(run, 0, GRID_W - 1);
+  const tiles: Pos[] = horizontal
+    ? Array.from({ length: GRID_W }, (_, x) => ({ x, y: index }))
+    : Array.from({ length: GRID_H }, (_, y) => ({ x: index, y }));
+  run.hazard = {
+    tiles,
+    turns: 2,
+    kind: actOf(run.floor) === 2 ? 'tide' : 'cinder',
+    dmg: 3 + Math.floor(run.floor / 5) + run.heat,
+  };
+  log(run, `${run.hazard.kind === 'tide' ? 'A tide' : 'An ember wave'} gathers — step clear of the marked line!`);
+}
+
 function enterFloor(run: RunState) {
   genFloor(run);
   run.cleared = run.enemies.length === 0;
@@ -303,8 +340,8 @@ function enterFloor(run: RunState) {
   player.buffAtk = 0;
   clearStatuses(player);
   run.chestRelic = null;
-  if (hasRelic(run, 'wardstone')) player.shield += 6;
-  if (hasRelic(run, 'swiftboots')) player.ap += 1;
+  player.surge = Math.min(player.maxSurge, player.surge + 2);
+  scheduleHazard(run);
   if (run.floor % 5 === 1) {
     const act = ACTS[actOf(run.floor) - 1];
     log(run, `Act ${actOf(run.floor)}: ${act.name}. ${act.blurb}`);
@@ -334,6 +371,7 @@ function hurtPlayer(run: RunState, raw: number, source?: Enemy, pierce = false) 
   const player = run.player;
   let damage = pierce ? raw : Math.max(1, raw - defOf(player));
   if (hasStatus(player, 'vulnerable')) damage = Math.ceil(damage * 1.5);
+  damage = Math.max(1, Math.round(damage * STANCES[player.stance].taken));
   if (player.guard) damage = Math.ceil(damage / 2);
   if (player.shield > 0) {
     const absorbed = Math.min(player.shield, damage);
@@ -350,7 +388,7 @@ function hurtPlayer(run: RunState, raw: number, source?: Enemy, pierce = false) 
     fx(run, 'block', player.x, player.y, 'BLOCK');
     log(run, `${source ? nameOf(source) : 'Hazard'} finds no way through.`);
   }
-  const thorns = affixTotal(player, 'thorns') + (hasRelic(run, 'thornmail') ? 2 : 0);
+  const thorns = affixTotal(player, 'thorns');
   if (source && thorns > 0 && alive(run, source)) hurtEnemy(run, source, thorns, true);
   if (player.hp <= 0 && hasRelic(run, 'secondchance') && !run.flags.includes('secondchance')) {
     player.hp = 1;
@@ -364,8 +402,7 @@ function hurtPlayer(run: RunState, raw: number, source?: Enemy, pierce = false) 
 
 function gainXp(run: RunState, amount: number) {
   const player = run.player;
-  const relicBonus = hasRelic(run, 'scholar') ? 0.25 : 0;
-  const gained = Math.round(amount * (1 + run.mods.xp + relicBonus + affixTotal(player, 'wisdom') / 100));
+  const gained = Math.round(amount * (1 + run.mods.xp + affixTotal(player, 'wisdom') / 100));
   player.xp = Math.max(0, player.xp + gained);
   while (player.xp >= xpNeed(player.level)) {
     player.xp -= xpNeed(player.level);
@@ -380,7 +417,7 @@ type Outcome = 'kill' | 'spare' | 'fallen';
 function resolve(run: RunState, enemy: Enemy, outcome: Outcome) {
   const def = ENEMY_BY_ID[enemy.id];
   run.enemies = run.enemies.filter((item) => item.uid !== enemy.uid);
-  const greed = 1 + affixTotal(run.player, 'greed') / 100 + (hasRelic(run, 'miser') ? 0.5 : 0);
+  const greed = 1 + affixTotal(run.player, 'greed') / 100;
   if (outcome === 'spare') {
     const gold = Math.round(def.gold * greed);
     run.player.gold += gold;
@@ -403,26 +440,20 @@ function resolve(run: RunState, enemy: Enemy, outcome: Outcome) {
       else run.kills++;
       log(run, `${def.name} is destroyed.`);
     }
-    if (hasRelic(run, 'vampire')) healPlayer(run, 2);
   }
 
   if (enemy.boss) {
-    if (hasRelic(run, 'warherd')) {
-      run.player.baseAtk += 1;
-      log(run, 'The war horn sounds. +1 ATK.');
-    }
     if (run.enemies.length) log(run, 'The rest scatter.');
     run.enemies = [];
     if (run.floor >= FLOORS) {
       finishRun(run);
       return;
     }
-    healPlayer(run, maxHpOf(run.player) * 0.25);
+    healPlayer(run, maxHpOf(run.player) * 0.15);
     grantRelic(run);
   }
   if (!run.enemies.length && !run.cleared) {
     run.cleared = true;
-    if (hasRelic(run, 'phoenix')) healPlayer(run, maxHpOf(run.player) * 0.25);
     log(run, 'The stairs unseal. Walk to > and press Enter.');
   }
 }
@@ -444,7 +475,7 @@ function hurtEnemy(
   enemy: Enemy,
   amount: number,
   byPlayer: boolean,
-  opts: { pierce?: boolean } = {},
+  opts: { pierce?: boolean; noSurge?: boolean } = {},
 ): number {
   if (!alive(run, enemy) || amount <= 0) return 0;
   let damage = Math.round(amount);
@@ -453,6 +484,7 @@ function hurtEnemy(
     enemy.marked = false;
   }
   if (!opts.pierce && hasStatus(enemy, 'vulnerable')) damage = Math.ceil(damage * 1.5);
+  if (!opts.pierce && enemy.def > 0) damage = Math.max(1, damage - enemy.def);
   if (!opts.pierce && enemy.elite?.traits.includes('shielded')) {
     enemy.elite = { ...enemy.elite, traits: enemy.elite.traits.filter((trait) => trait !== 'shielded') };
     fx(run, 'block', enemy.x, enemy.y, 'WARDED');
@@ -466,6 +498,14 @@ function hurtEnemy(
     if (run.combo % COMBO_BONUS_AT === 0) {
       fx(run, 'xp', run.player.x, run.player.y, `x${run.combo} COMBO!`);
       log(run, `Combo x${run.combo}! Bonus damage flows.`);
+    }
+    if (!opts.noSurge) run.player.surge = Math.min(run.player.maxSurge, run.player.surge + 1);
+    if (enemy.charged && damage >= 4) {
+      enemy.charged = false;
+      enemy.chargeTiles = [];
+      enemy.intent = null;
+      fx(run, 'block', enemy.x, enemy.y, 'DISRUPT');
+      log(run, `You break ${nameOf(enemy)}'s charging attack!`);
     }
   }
   if (
@@ -523,6 +563,11 @@ function moveEnemy(run: RunState, enemy: Enemy, x: number, y: number) {
       .map((tile) => ({ x: tile.x + dx, y: tile.y + dy }))
       .filter((tile) => inBounds(tile.x, tile.y) && tileAt(run, tile.x, tile.y) !== '#');
   }
+  if (enemy.chargeTiles.length) {
+    enemy.chargeTiles = enemy.chargeTiles
+      .map((tile) => ({ x: tile.x + dx, y: tile.y + dy }))
+      .filter((tile) => inBounds(tile.x, tile.y) && tileAt(run, tile.x, tile.y) !== '#');
+  }
 }
 
 function pushEnemy(run: RunState, enemy: Enemy, dx: number, dy: number, steps: number) {
@@ -551,7 +596,7 @@ function pushEnemy(run: RunState, enemy: Enemy, dx: number, dy: number, steps: n
   }
 }
 
-function playerHit(run: RunState, enemy: Enemy, mult: number): number {
+function playerHit(run: RunState, enemy: Enemy, mult: number, noSurge = false): number {
   if (!alive(run, enemy)) return 0;
   const player = run.player;
   let damage = Math.max(1, Math.round(atkOf(player) * mult));
@@ -562,12 +607,10 @@ function playerHit(run: RunState, enemy: Enemy, mult: number): number {
     log(run, 'Critical!');
   }
   if (hasStatus(player, 'weak')) damage = Math.max(1, Math.round(damage * 0.75));
-  const dealt = hurtEnemy(run, enemy, damage, true);
+  const dealt = hurtEnemy(run, enemy, damage, true, { noSurge });
   if (dealt > 0 && alive(run, enemy)) {
     fx(run, 'dmg', enemy.x, enemy.y, `-${dealt}`);
     bump(run, 1);
-    if (hasRelic(run, 'emberheart')) applyStatus(enemy, 'burn', 2, 2);
-    if (hasRelic(run, 'venomfang')) applyStatus(enemy, 'poison', 1, 3);
   }
   const steal = affixTotal(player, 'lifesteal');
   if (steal > 0 && dealt > 0) player.hp = Math.min(maxHpOf(player), player.hp + steal);
@@ -595,6 +638,18 @@ function aligned(run: RunState, from: Pos, target: Pos, range: number): boolean 
   if (from.x !== target.x && from.y !== target.y) return false;
   if (dist(from, target) > range || dist(from, target) === 0) return false;
   return lineClear(run, from, target);
+}
+
+/** Nine-tile splash around the player — the footprint of a boss slam. */
+function bossBurstTiles(run: RunState, enemy: Enemy): Pos[] {
+  const { x, y } = run.player;
+  const around = [...DIRS, { x: 1, y: 1 }, { x: -1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: -1 }];
+  return [{ x, y }, ...around.map((dir) => ({ x: x + dir.x, y: y + dir.y }))].filter(
+    (tile) =>
+      inBounds(tile.x, tile.y) &&
+      tileAt(run, tile.x, tile.y) !== '#' &&
+      (tile.x !== enemy.x || tile.y !== enemy.y),
+  );
 }
 
 function bfsStep(run: RunState, enemy: Enemy, goal: (pos: Pos) => boolean, avoidSpikes: boolean): Pos | null {
@@ -717,7 +772,21 @@ function planOne(run: RunState, enemy: Enemy) {
     }
     intent = { kind, tiles, dmg: enemy.atk };
   }
-  if (intent && def.statusOnHit && chance(run, def.statusOnHit.chance ?? 1)) {
+
+  // Boss slam: one turn to wind up in a marked nine-tile footprint, then it
+  // detonates. Heavy damage or a stun knocks the charge out of it.
+  if (enemy.charged) {
+    intent = {
+      kind: 'burst',
+      tiles: enemy.chargeTiles.length ? enemy.chargeTiles : bossBurstTiles(run, enemy),
+      dmg: Math.round(enemy.atk * 2),
+    };
+  } else if (enemy.boss && kind === 'burst' && d <= 2 && chance(run, 0.55)) {
+    const tiles = bossBurstTiles(run, enemy);
+    enemy.chargeTiles = tiles;
+    intent = { kind: 'burst', tiles, dmg: 0, charge: true };
+  }
+  if (intent && !intent.charge && def.statusOnHit && chance(run, def.statusOnHit.chance ?? 1)) {
     intent.applies = {
       id: def.statusOnHit.id,
       stacks: def.statusOnHit.stacks,
@@ -747,6 +816,17 @@ function executeIntents(run: RunState) {
     if (!alive(run, enemy) || !enemy.intent) continue;
     const intent = enemy.intent;
     enemy.intent = null;
+    if (intent.charge) {
+      enemy.charged = true;
+      bump(run, 3);
+      log(run, `${nameOf(enemy)} gathers power! Leave the marked tiles or hit hard.`);
+      continue;
+    }
+    if (enemy.charged) {
+      enemy.charged = false;
+      enemy.chargeTiles = [];
+      log(run, `${nameOf(enemy)} unleashes the charged slam!`);
+    }
     if (intent.kind === 'heal') {
       const target = [...run.enemies].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
       if (target && target.hp < target.maxHp) {
@@ -771,12 +851,12 @@ function executeIntents(run: RunState) {
     for (const tile of intent.tiles) {
       if (isPlayerAt(run, tile.x, tile.y)) {
         hurtPlayer(run, raw, enemy);
-        if (intent.applies && run.phase !== 'dead') {
+        if (intent.applies && !run.player.statusImmune && run.phase !== 'dead') {
           applyStatus(run.player, intent.applies.id, intent.applies.stacks, intent.applies.turns);
           fx(run, 'trust', run.player.x, run.player.y, STATUS_LABEL[intent.applies.id].toUpperCase());
           log(run, `${STATUS_LABEL[intent.applies.id]} clings to you.`);
         }
-        if (enemy.boss && enemy.enraged && run.phase !== 'dead') {
+        if (enemy.boss && enemy.enraged && !run.player.statusImmune && run.phase !== 'dead') {
           applyStatus(run.player, 'burn', 2, 2);
         }
       }
@@ -839,11 +919,37 @@ function tickStatuses(run: RunState) {
   if (player.hp <= 0 && run.phase === 'explore') die(run);
 }
 
+function tickHazard(run: RunState) {
+  const hazard = run.hazard;
+  if (!hazard) return;
+  hazard.turns--;
+  if (hazard.turns > 0) return;
+  const keys = new Set(hazard.tiles.map((tile) => `${tile.x},${tile.y}`));
+  const onTile = (pos: Pos) => keys.has(`${pos.x},${pos.y}`);
+  bump(run, 4);
+  log(run, hazard.kind === 'tide' ? 'The tide sweeps the marked line!' : 'Embers roar across the marked line!');
+  if (onTile(run.player)) {
+    hurtPlayer(run, hazard.dmg, undefined, true);
+    if (run.phase === 'explore') {
+      if (hazard.kind === 'cinder') applyStatus(run.player, 'burn', 2, 2);
+      else applyStatus(run.player, 'slow', 1, 2);
+    }
+  }
+  for (const enemy of [...run.enemies]) {
+    if (!alive(run, enemy) || !onTile(enemy)) continue;
+    fx(run, hazard.kind === 'cinder' ? 'crit' : 'dmg', enemy.x, enemy.y, `-${hazard.dmg}`);
+    hurtEnemy(run, enemy, hazard.dmg, false, { pierce: true });
+  }
+  scheduleHazard(run);
+}
+
 function endTurn(run: RunState) {
   executeIntents(run);
   if (run.phase === 'dead' || run.phase === 'ending') return;
   tickStatuses(run);
   // Statuses can kill the player or finish the run, so re-check the phase.
+  if (run.phase !== 'explore') return;
+  tickHazard(run);
   if (run.phase !== 'explore') return;
   planIntents(run);
   const player = run.player;
@@ -851,6 +957,7 @@ function endTurn(run: RunState) {
   player.guard = false;
   player.shield = 0;
   player.buffAtk = 0;
+  player.statusImmune = false;
   for (const skill of player.skills) skill.cd = Math.max(0, skill.cd - 1);
   const regen = affixTotal(player, 'regen');
   if (regen) player.hp = Math.min(maxHpOf(player), player.hp + regen);
@@ -965,7 +1072,7 @@ export function descend(source: RunState): RunState {
     return run;
   }
   run.floor++;
-  if (run.floor % 5 === 1) healPlayer(run, maxHpOf(run.player) * 0.3);
+  if (run.floor % 5 === 1) healPlayer(run, maxHpOf(run.player) * 0.2);
   enterFloor(run);
   return run;
 }
@@ -985,6 +1092,63 @@ export function wait(source: RunState): RunState {
   const run = clone(source);
   clearFx(run);
   run.player.ap = 0;
+  return settle(run);
+}
+
+export const SURGE_COST = 3;
+
+/** Free, repeatable offense/defense trade-off. The danger is in leaving it on. */
+export function cycleStance(source: RunState): RunState {
+  if (source.phase !== 'explore') return source;
+  const run = clone(source);
+  clearFx(run);
+  const next = STANCE_ORDER[(STANCE_ORDER.indexOf(run.player.stance) + 1) % STANCE_ORDER.length];
+  run.player.stance = next;
+  fx(run, 'xp', run.player.x, run.player.y, STANCES[next].name.toUpperCase());
+  log(run, `Stance: ${STANCES[next].name}. ${STANCES[next].desc}.`);
+  return run;
+}
+
+/** Active burst. Relics only fire here, so choosing WHEN to surge is the game. */
+export function surge(source: RunState): RunState {
+  if (source.phase !== 'explore' || source.player.surge < SURGE_COST) return source;
+  const run = clone(source);
+  clearFx(run);
+  const player = run.player;
+  player.surge -= SURGE_COST;
+  player.ap += 2;
+  player.buffAtk += 2;
+  player.statusImmune = true;
+  clearHarmfulStatuses(player);
+  bump(run, 5);
+  fx(run, 'xp', player.x, player.y, 'SURGE!');
+  log(run, 'SURGE! +2 AP, +2 ATK, ailments cleared, splash damage.');
+
+  for (const enemy of run.enemies.filter((item) => dist(item, player) <= 2)) {
+    const dealt = playerHit(run, enemy, 0.8, true);
+    if (dealt > 0 && alive(run, enemy)) {
+      if (hasRelic(run, 'emberheart')) applyStatus(enemy, 'burn', 3, 3);
+      if (hasRelic(run, 'venomfang')) applyStatus(enemy, 'poison', 3, 3);
+    }
+  }
+  if (hasRelic(run, 'wardstone')) player.shield += 10;
+  if (hasRelic(run, 'swiftboots')) player.ap += 2;
+  if (hasRelic(run, 'miser')) {
+    player.gold += 20;
+    fx(run, 'gold', player.x, player.y, '+20g');
+  }
+  if (hasRelic(run, 'vampire')) healPlayer(run, 8);
+  if (hasRelic(run, 'thornmail')) {
+    for (const enemy of run.enemies.filter((item) => dist(item, player) === 1)) {
+      hurtEnemy(run, enemy, 4, true, { noSurge: true });
+    }
+  }
+  if (hasRelic(run, 'scholar')) gainXp(run, 12);
+  if (hasRelic(run, 'warherd')) player.buffAtk += 2;
+  if (hasRelic(run, 'phoenix')) {
+    healPlayer(run, maxHpOf(player) * 0.25);
+    clearHarmfulStatuses(player);
+  }
   return settle(run);
 }
 
@@ -1023,7 +1187,7 @@ export function useSkill(source: RunState, slotIndex: number, uid?: number): Run
       fx(run, 'xp', player.x, player.y, `+${def.ap} AP`);
     }
     if (def.cleanse) {
-      clearStatuses(player);
+      clearHarmfulStatuses(player);
       log(run, 'Your ailments wash away.');
     }
     applySpecs(player, def.status);
@@ -1257,7 +1421,7 @@ export function useItem(source: RunState, index: number, uid?: number): RunState
       break;
     }
     case 'antidote':
-      clearStatuses(player);
+      clearHarmfulStatuses(player);
       healPlayer(run, 8);
       log(run, 'The antidote burns clean.');
       break;
@@ -1441,14 +1605,14 @@ export function leave(source: RunState): RunState {
   return settle(run);
 }
 
-export const CAMPFIRE_OPTIONS = ['Rest: heal 40%', 'Reflect: gain XP', 'Sharpen: +1 ATK, -3 max HP'];
+export const CAMPFIRE_OPTIONS = ['Rest: heal 30%', 'Reflect: gain XP', 'Sharpen: +1 ATK, -3 max HP'];
 
 export function campfire(source: RunState, choice: number): RunState {
   if (source.phase !== 'campfire') return source;
   const run = clone(source);
   clearFx(run);
   const player = run.player;
-  if (choice === 0) healPlayer(run, maxHpOf(player) * (run.heat >= 7 ? 0.25 : 0.4));
+  if (choice === 0) healPlayer(run, maxHpOf(player) * (run.heat >= 7 ? 0.15 : 0.3));
   else if (choice === 1) gainXp(run, 12 + run.floor);
   else {
     player.baseAtk += 1;
@@ -1521,6 +1685,7 @@ export function dangerSet(run: RunState): Set<string> {
   for (const enemy of run.enemies) {
     for (const tile of enemy.intent?.tiles ?? []) set.add(`${tile.x},${tile.y}`);
   }
+  for (const tile of run.hazard?.tiles ?? []) set.add(`${tile.x},${tile.y}`);
   return set;
 }
 
@@ -1536,6 +1701,7 @@ const INTENT_LABEL: Record<IntentKind, string> = {
 export function describeIntent(enemy: Enemy): string {
   if (enemy.trust >= 100) return 'Hesitating';
   if (enemy.stun > 0) return 'Stunned';
+  if (enemy.charged || enemy.intent?.charge) return 'WINDING UP — hit hard to interrupt';
   if (enemy.enraged) return 'ENRAGED';
   if (!enemy.intent) return 'Moving';
   const { kind, dmg, applies } = enemy.intent;

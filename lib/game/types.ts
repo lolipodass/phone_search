@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const GRID_W = 9;
 export const GRID_H = 7;
 export const FLOORS = 25;
@@ -24,6 +24,9 @@ export interface Status {
 }
 
 export type Statuses = Partial<Record<StatusId, Status>>;
+
+/** Offense/defense trade-off the player switches between at any time. */
+export type Stance = 'steady' | 'aggressive' | 'reckless';
 
 export interface Pos {
   x: number;
@@ -63,6 +66,8 @@ export interface Intent {
   dmg: number;
   /** Status inflicted on the player when this attack lands. */
   applies?: { id: StatusId; stacks: number; turns: number };
+  /** A charge only telegraphs; it detonates on the following turn unless interrupted. */
+  charge?: boolean;
 }
 
 export interface Enemy {
@@ -83,6 +88,11 @@ export interface Enemy {
   elite: Elite | null;
   enraged: boolean;
   statuses: Statuses;
+  /** Passive armor: reduces non-piercing damage before other modifiers. */
+  def: number;
+  /** A boss winding up an attack; damaged by >= 4 breaks the charge. */
+  charged: boolean;
+  chargeTiles: Pos[];
 }
 
 export type AffixId =
@@ -138,6 +148,12 @@ export interface Player {
   buffAtk: number;
   floorAtk: number;
   statuses: Statuses;
+  stance: Stance;
+  /** Spendable resource for the active Surge ability. */
+  surge: number;
+  maxSurge: number;
+  /** While true, enemy attacks cannot inflict statuses (one enemy phase). */
+  statusImmune: boolean;
 }
 
 export type Phase =
@@ -191,6 +207,8 @@ export interface RunState {
   relics: string[];
   /** One-shot flags (e.g. Second Chance already used). */
   flags: string[];
+  /** Telegraphed environmental wave; strikes when `turns` reaches zero. */
+  hazard: { tiles: Pos[]; turns: number; kind: 'tide' | 'cinder'; dmg: number } | null;
   fx: Fx[];
   shake: number;
 }

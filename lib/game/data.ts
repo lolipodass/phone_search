@@ -1,4 +1,4 @@
-import type { AffixId, GearSlot, IntentKind, StatusId } from './types';
+import type { AffixId, GearSlot, IntentKind, Stance, StatusId } from './types';
 
 export interface ActOption {
   label: string;
@@ -24,7 +24,18 @@ export interface EnemyDef {
   boss?: boolean;
   /** Ailment tacked onto this foe's damaging telegraphs. */
   statusOnHit?: { id: StatusId; stacks: number; turns: number; chance?: number };
+  /** Flat damage reduction. Makes Vulnerable and armor-stripping skills matter. */
+  def?: number;
 }
+
+/** Active stance trade-offs. Switching is free; living with it is not. */
+export const STANCES: Record<Stance, { name: string; atk: number; def: number; taken: number; desc: string }> = {
+  steady: { name: 'Steady', atk: 0, def: 1, taken: 1, desc: '+1 DEF' },
+  aggressive: { name: 'Aggressive', atk: 2, def: 0, taken: 1, desc: '+2 ATK' },
+  reckless: { name: 'Reckless', atk: 4, def: -1, taken: 1.25, desc: '+4 ATK, −1 DEF, +25% damage taken' },
+};
+
+export const STANCE_ORDER: Stance[] = ['steady', 'aggressive', 'reckless'];
 
 export const ACTS = [
   { name: 'Hollow Library', blurb: 'Shelves whisper the names of readers who never left.' },
@@ -57,7 +68,7 @@ export const ENEMIES: EnemyDef[] = [
     lore: 'Has eaten 40,000 books. Still prefers poetry.',
   },
   {
-    id: 'dustknight', name: 'Dust Knight', glyph: 'k', act: 1, hp: 12, atk: 3, patterns: ['strike'], range: 1, speed: 1, xp: 6, gold: 6,
+    id: 'dustknight', name: 'Dust Knight', glyph: 'k', act: 1, hp: 12, atk: 3, patterns: ['strike'], range: 1, speed: 1, xp: 6, gold: 6, def: 1,
     acts: [A('Salute', 35, 'It returns the salute, armor creaking.'), A('Dust it off', 40, 'A cloud of decades lifts from its shoulders.'), A('Mock its rust', -30, 'It raises its sword higher.')],
     spare: 'The knight kneels, then crumbles into a contented pile of dust.',
     lore: 'Guarded the reading room for 300 years. Nobody told it to stop.',
@@ -77,7 +88,7 @@ export const ENEMIES: EnemyDef[] = [
     lore: 'Sells umbrellas underwater. Business is slow.',
   },
   {
-    id: 'barnacle', name: 'Barnacle Brute', glyph: 'c', act: 2, hp: 16, atk: 3, patterns: ['strike'], range: 1, speed: 1, xp: 7, gold: 6,
+    id: 'barnacle', name: 'Barnacle Brute', glyph: 'c', act: 2, hp: 16, atk: 3, patterns: ['strike'], range: 1, speed: 1, xp: 7, gold: 6, def: 2,
     acts: [A('Arm-wrestle', 30, 'It respects strength, even yours.'), A('Scrape it', -25, 'It clamps down harder.'), A('Admire its shell', 40, 'It flexes every crusty plate.')],
     spare: 'The brute settles onto a pier post and closes its shell.',
     lore: 'Clung to one dock so long it became the dock.',
@@ -117,7 +128,7 @@ export const ENEMIES: EnemyDef[] = [
     lore: 'Pollinates copper roses. Produces honey that tastes like pennies.',
   },
   {
-    id: 'topiary', name: 'Topiary Golem', glyph: 'o', act: 3, hp: 18, atk: 4, patterns: ['burst'], range: 2, speed: 1, xp: 9, gold: 8,
+    id: 'topiary', name: 'Topiary Golem', glyph: 'o', act: 3, hp: 18, atk: 4, patterns: ['burst'], range: 2, speed: 1, xp: 9, gold: 8, def: 2,
     acts: [A('Trim it neatly', 40, 'It admires its new silhouette.'), A('Pull a branch', -35, 'Its leaves bristle.'), A('Ask its shape', 30, '"A swan," it rumbles. It is a cube.')],
     spare: 'The golem plants its roots and becomes a hedge again.',
     lore: 'Shaped by a gardener who left halfway through.',
@@ -135,7 +146,7 @@ export const ENEMIES: EnemyDef[] = [
     lore: 'Its master planted one real seed. It is still waiting.',
   },
   {
-    id: 'cogsnail', name: 'Cog Snail', glyph: 'u', act: 3, hp: 12, atk: 2, patterns: ['heal', 'strike'], range: 1, speed: 1, xp: 7, gold: 6,
+    id: 'cogsnail', name: 'Cog Snail', glyph: 'u', act: 3, hp: 12, atk: 2, patterns: ['heal', 'strike'], range: 1, speed: 1, xp: 7, gold: 6, def: 3,
     acts: [A('Wait patiently', 45, 'It appreciates your pace.'), A('Hurry it', -25, 'It retreats into its gearshell.'), A('Wind its key', 35, 'It purrs like a music box.')],
     spare: 'The snail inches away. You will see it again in an hour.',
     lore: 'Fastest snail in the garden. Slowest everything else.',
@@ -155,7 +166,7 @@ export const ENEMIES: EnemyDef[] = [
     lore: 'Each toll is the name of someone it misses.',
   },
   {
-    id: 'emberhound', name: 'Ember Hound', glyph: 'd', act: 4, hp: 13, atk: 5, patterns: ['strike'], range: 1, speed: 2, xp: 10, gold: 9,
+    id: 'emberhound', name: 'Ember Hound', glyph: 'd', act: 4, hp: 13, atk: 5, patterns: ['strike'], range: 1, speed: 2, xp: 10, gold: 9, def: 1,
     acts: [A('Pet it', 40, 'Your hand gets warm. It wags.'), A('Throw a bone', 45, 'It fetches with joy.'), A('Pour water', -40, 'It yelps and snarls.')],
     spare: 'The hound curls up by a warm altar and falls asleep.',
     lore: 'A good dog that caught fire and stayed good.',
@@ -216,35 +227,35 @@ export const ENEMIES: EnemyDef[] = [
 
 export const BOSSES: EnemyDef[] = [
   {
-    id: 'archivist', name: 'The Archivist', glyph: 'A', act: 1, hp: 34, atk: 3, patterns: ['line', 'summon', 'burst'], range: 4, speed: 1, xp: 25, gold: 30, boss: true,
+    id: 'archivist', name: 'The Archivist', glyph: 'A', act: 1, hp: 34, atk: 3, patterns: ['line', 'summon', 'burst'], range: 4, speed: 1, xp: 25, gold: 30, boss: true, def: 1,
     statusOnHit: { id: 'weak', stacks: 1, turns: 2 },
     acts: [A('Return a book', 30, '"Overdue by 300 years. ...Thank you."'), A('Ask for a card', 25, 'It stamps a library card with your name.'), A('Tear a page', -40, 'Every shelf trembles.')],
     spare: 'The Archivist files your story under "Unfinished" and lets you pass.',
     lore: 'Keeper of every book. Has read none for pleasure.',
   },
   {
-    id: 'tidekeeper', name: 'Old Tidekeeper', glyph: 'T', act: 2, hp: 48, atk: 4, patterns: ['burst', 'line', 'summon'], range: 4, speed: 1, xp: 35, gold: 40, boss: true,
+    id: 'tidekeeper', name: 'Old Tidekeeper', glyph: 'T', act: 2, hp: 48, atk: 4, patterns: ['burst', 'line', 'summon'], range: 4, speed: 1, xp: 35, gold: 40, boss: true, def: 1,
     statusOnHit: { id: 'vulnerable', stacks: 1, turns: 2 },
     acts: [A('Ask about the sea', 30, 'It speaks of the day the tide came in.'), A('Offer a shell', 25, 'It holds it to its ear for a long time.'), A('Mock the market', -40, 'The water rises.')],
     spare: 'The Tidekeeper lowers the water just enough for you to wade on.',
     lore: 'Flooded the market to save it. It is still not sure it worked.',
   },
   {
-    id: 'engine', name: 'Gardener Engine', glyph: 'G', act: 3, hp: 62, atk: 5, patterns: ['line', 'burst', 'summon', 'shot'], range: 5, speed: 1, xp: 45, gold: 50, boss: true,
+    id: 'engine', name: 'Gardener Engine', glyph: 'G', act: 3, hp: 62, atk: 5, patterns: ['line', 'burst', 'summon', 'shot'], range: 5, speed: 1, xp: 45, gold: 50, boss: true, def: 2,
     statusOnHit: { id: 'burn', stacks: 3, turns: 2 },
     acts: [A('Show the real seed', 35, 'Its gears slow. "Alive?"'), A('Oil its joints', 20, 'It sighs with relief.'), A('Pull a lever', -40, 'Every sprinkler turns on at once.')],
     spare: 'The Engine plants your seed and waits, for once, gladly.',
     lore: 'Built to tend a garden. Forgot what grew in one.',
   },
   {
-    id: 'bellwright', name: 'The Bellwright', glyph: 'B', act: 4, hp: 76, atk: 6, patterns: ['burst', 'line', 'summon', 'burst'], range: 5, speed: 1, xp: 55, gold: 60, boss: true,
+    id: 'bellwright', name: 'The Bellwright', glyph: 'B', act: 4, hp: 76, atk: 6, patterns: ['burst', 'line', 'summon', 'burst'], range: 5, speed: 1, xp: 55, gold: 60, boss: true, def: 2,
     statusOnHit: { id: 'burn', stacks: 3, turns: 2 },
     acts: [A('Ring the small bell', 30, 'Its eyes fill with ash-tears.'), A('Say the names', 25, 'It nods at each one.'), A('Silence the bells', -45, 'The whole cathedral roars.')],
     spare: 'The Bellwright rings one final peal: for you, alive.',
     lore: 'Cast every bell. Rang them the day the cathedral burned.',
   },
   {
-    id: 'echo', name: 'The Echo', glyph: 'E', act: 5, hp: 95, atk: 7, patterns: ['line', 'burst', 'summon', 'shot', 'burst'], range: 6, speed: 1, xp: 0, gold: 0, boss: true,
+    id: 'echo', name: 'The Echo', glyph: 'E', act: 5, hp: 95, atk: 7, patterns: ['line', 'burst', 'summon', 'shot', 'burst'], range: 6, speed: 1, xp: 0, gold: 0, boss: true, def: 2,
     statusOnHit: { id: 'vulnerable', stacks: 1, turns: 2 },
     acts: [A('Remember the run', 25, 'It replays every choice you made.'), A('Accept it', 30, 'It falters. "You... accept me?"'), A('Deny everything', -45, 'It screams in your own voice.')],
     spare: 'The Echo lets out one last breath — yours — and goes quiet.',
@@ -429,19 +440,19 @@ export interface RelicDef {
   desc: string;
 }
 
-/** Passive run-wide boons. Found in chests, from bosses, and rarely on level-up. */
+/** Relics are ACTIVE: their boon fires only when you spend Surge (key 8). */
 export const RELICS: RelicDef[] = [
-  { id: 'emberheart', name: 'Ember Heart', desc: 'Every hit burns for 2.' },
-  { id: 'venomfang', name: 'Venom Fang', desc: 'Every hit poisons for 1.' },
-  { id: 'wardstone', name: 'Ward Stone', desc: 'Start each floor with +6 shield.' },
-  { id: 'swiftboots', name: 'Swift Boots', desc: '+1 AP on the first turn of each floor.' },
-  { id: 'miser', name: 'Miser’s Purse', desc: '+50% gold from foes.' },
-  { id: 'vampire', name: 'Thirsty Shade', desc: 'Heal 2 whenever you slay a foe.' },
-  { id: 'thornmail', name: 'Thorn Mail', desc: '+2 Thorns.' },
-  { id: 'scholar', name: 'Scholar’s Lens', desc: '+25% XP gained.' },
-  { id: 'secondchance', name: 'Second Chance', desc: 'Survive one lethal blow at 1 HP.' },
-  { id: 'warherd', name: 'War Horn', desc: '+1 ATK for each boss slain.' },
-  { id: 'phoenix', name: 'Phoenix Feather', desc: 'Heal 25% when a floor is cleared.' },
+  { id: 'emberheart', name: 'Ember Heart', desc: 'Surge: Burn 3 on every foe it hits.' },
+  { id: 'venomfang', name: 'Venom Fang', desc: 'Surge: Poison 3 on every foe it hits.' },
+  { id: 'wardstone', name: 'Ward Stone', desc: 'Surge: +10 shield.' },
+  { id: 'swiftboots', name: 'Swift Boots', desc: 'Surge: +2 additional AP.' },
+  { id: 'miser', name: 'Miser’s Purse', desc: 'Surge: +20 gold.' },
+  { id: 'vampire', name: 'Thirsty Shade', desc: 'Surge: heal 8 HP.' },
+  { id: 'thornmail', name: 'Thorn Mail', desc: 'Surge: strike all adjacent foes for 4.' },
+  { id: 'scholar', name: 'Scholar’s Lens', desc: 'Surge: +12 XP.' },
+  { id: 'secondchance', name: 'Second Chance', desc: 'Passive: survive one lethal blow at 1 HP.' },
+  { id: 'warherd', name: 'War Horn', desc: 'Surge: +2 ATK this turn.' },
+  { id: 'phoenix', name: 'Phoenix Feather', desc: 'Surge: heal 25% and clear your ailments.' },
 ];
 
 export const RELIC_BY_ID: Record<string, RelicDef> = Object.fromEntries(

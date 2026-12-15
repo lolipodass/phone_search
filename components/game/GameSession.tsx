@@ -15,6 +15,7 @@ import {
   EVENT_BY_ID,
   RELIC_BY_ID,
   SKILL_BY_ID,
+  STANCES,
   UPGRADES,
   upgradeCost,
   ACTS,
@@ -33,6 +34,7 @@ import {
   chooseEvent,
   chooseLevel,
   comboBonus,
+  cycleStance,
   defOf,
   descend,
   describeIntent,
@@ -51,6 +53,8 @@ import {
   runEchoes,
   skillRange,
   statusSummary,
+  surge,
+  SURGE_COST,
   takeChest,
   tileAt,
   unlockClass,
@@ -105,9 +109,11 @@ const HEAT_DESC = [
 
 const HELP_LINES = [
   'Arrows move. Enemies act after you end your turn.',
-  'Red tiles show where foes will hit next. Step out of them.',
+  'Red tiles show where foes will hit next. Marked lines sweep two turns later.',
   'Burn/Poison/Bleed tick each turn. Weak cuts damage, Vulnerable raises it.',
-  'Slow/Haste change foe speed. Relics grant passive boons.',
+  '8 Surge spends 3 charges: AoE burst, +2 AP, and every relic effect at once.',
+  '9 Stance cycles Steady → Aggressive → Reckless: more ATK, more danger.',
+  'Winding-up bosses detonate next turn: leave the marked tiles or land a 4+ hit.',
   '1 Attack · 2 Skill · 3 Item · 4 ACT · 5 MERCY · 6 Guard · 7 End turn',
   'Attacks and skills cost AP. Guard halves damage.',
   'ACT raises trust. At 100% a foe turns gold and can be spared.',
@@ -291,6 +297,12 @@ export default function GameSession({ initial, onExit }: Props) {
       apply(guard(current));
     } else if (action === 7) {
       apply(wait(current));
+    } else if (action === 8) {
+      const next = surge(current);
+      if (next === current) setNotice(`Need ${SURGE_COST} surge.`);
+      else apply(next);
+    } else if (action === 9) {
+      apply(cycleStance(current));
     }
   };
 
@@ -470,7 +482,12 @@ export default function GameSession({ initial, onExit }: Props) {
         `Charm: ${gearLine(player.gear.charm)}`,
         `Skills: ${player.skills.map((slot) => SKILL_BY_ID[slot.id]?.name ?? slot.id).join(', ') || 'none'}`,
         `Kills ${current.kills + current.bossKills} · Spares ${current.spares + current.bossSpares}`,
-        `Relics: ${current.relics.map((id) => RELIC_BY_ID[id]?.name ?? id).join(', ') || 'none'}`,
+        `Stance ${STANCES[player.stance].name} · Surge ${player.surge}/${player.maxSurge} (key 8)`,
+        ...(current.relics.length
+          ? current.relics.map(
+              (id) => `Relic: ${RELIC_BY_ID[id]?.name ?? id} — ${RELIC_BY_ID[id]?.desc ?? ''}`,
+            )
+          : ['Relics: none']),
         `Status: ${statusSummary(player) || 'none'}`,
       ],
       options: [{ label: 'Back', onSelect: () => setModeAndCursor({ kind: 'none' }) }],
@@ -754,7 +771,7 @@ export default function GameSession({ initial, onExit }: Props) {
     else if (key === 'enter') tryDescend(run);
     else if (key === 'back') setModeAndCursor({ kind: 'menu', menu: 'pause' });
     else if (key === 'sheet') setModeAndCursor({ kind: 'menu', menu: 'sheet' });
-    else if (typeof key === 'number' && key >= 1 && key <= 7) doAction(run, key);
+    else if (typeof key === 'number' && key >= 1 && key <= 9) doAction(run, key);
   };
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -812,7 +829,7 @@ export default function GameSession({ initial, onExit }: Props) {
   const explore = run.phase === 'explore';
   const lastLog = run.log[run.log.length - 1] ?? '';
 
-  const actions = ['Atk', 'Skl', 'Itm', 'Act', 'Mrc', 'Grd', 'End'];
+  const actions = ['Atk', 'Skl', 'Itm', 'Act', 'Mrc', 'Grd', 'End', 'Srg', 'Stn'];
   const purposeLabel: Record<TargetPurpose, string> = {
     attack: 'Attack',
     skill: 'Skill',
@@ -839,6 +856,17 @@ export default function GameSession({ initial, onExit }: Props) {
         <span key={run.combo} className={`g-combo${comboBonus(run.combo) > 0 ? ' hot' : ''}`}>
           {run.combo > 0 ? `×${run.combo}` : '—'}
         </span>
+      </div>
+
+      <div className="g-active">
+        <span className={`stance stance-${player.stance}`} title={STANCES[player.stance].desc}>
+          {STANCES[player.stance].name}
+        </span>
+        <span className="surge" aria-label={`Surge ${player.surge} of ${player.maxSurge}`}>
+          Srg {'●'.repeat(Math.min(player.surge, player.maxSurge))}
+          {'○'.repeat(Math.max(0, player.maxSurge - player.surge))}
+        </span>
+        {run.hazard && <span className="hazard-warn">Wave {run.hazard.turns}t</span>}
       </div>
 
       {explore && <Board run={run} focusUid={focusUid} targetable={targetable} fxKey={fxKey} />}

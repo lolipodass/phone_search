@@ -46,6 +46,9 @@ export default function Board({ run, focusUid, targetable, fxKey }: Props) {
       const isPlayer = run.player.x === x && run.player.y === y;
       const classes = ['cell', `t-${tile === '#' ? 'wall' : tile === '.' ? 'floor' : 'feature'}`];
       if (tile === '~') classes.push('spikes');
+      if (run.hazard?.tiles.some((tilePos) => tilePos.x === x && tilePos.y === y)) {
+        classes.push(`hazard ${run.hazard.turns <= 1 ? 'hazard-soon' : 'hazard-warn'}`);
+      }
       if (danger.has(key)) classes.push(focusDanger.has(key) ? 'danger-focus' : 'danger');
 
       let glyph = TILE_GLYPH[tile] ?? tile;
@@ -55,6 +58,7 @@ export default function Board({ run, focusUid, targetable, fxKey }: Props) {
         if (enemy.boss) classes.push('boss');
         if (enemy.elite) classes.push('elite');
         if (enemy.enraged) classes.push('enraged');
+        if (enemy.charged || enemy.intent?.charge) classes.push('charging');
         if (canSpare(enemy)) classes.push('calm');
         if (enemy.stun > 0) classes.push('stunned');
         for (const id of Object.keys(enemy.statuses) as StatusId[]) {

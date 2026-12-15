@@ -78,12 +78,15 @@ export function makeEnemy(
   elite: Elite | null = null,
 ): Enemy {
   const step = (run.floor - 1) % 5;
-  const hpScale = def.boss ? 1 + run.heat * 0.12 : 1 + step * 0.08 + run.heat * 0.1;
+  const hpScale = def.boss
+    ? 1 + run.heat * 0.14
+    : 1 + step * 0.12 + run.heat * 0.12 + Math.floor((run.floor - 1) / 5) * 0.05;
   const atk =
     def.atk +
     Math.floor((run.floor - 1) / 5) +
     (def.boss ? 0 : Math.floor(step / 2)) +
-    Math.floor(run.heat / 2);
+    Math.floor(run.heat / 2) +
+    (run.floor >= 15 ? 1 : 0);
   const eliteHp = elite ? elite.traits.filter((trait) => trait === 'tough').length * 0.5 : 0;
   const eliteAtk = elite ? elite.traits.filter((trait) => trait === 'brutal').length * 2 : 0;
   const maxHp = Math.round(def.hp * hpScale * (1 + eliteHp));
@@ -106,6 +109,9 @@ export function makeEnemy(
     elite,
     enraged: false,
     statuses: {},
+    def: def.def ?? 0,
+    charged: false,
+    chargeTiles: [],
   };
 }
 
@@ -204,12 +210,12 @@ export function genFloor(run: RunState) {
     const minion = openSpot(3);
     if (minion) run.enemies.push(makeEnemy(run, pick(run, pool), minion.x, minion.y));
     const second = openSpot(3);
-    if (second && (run.heat >= 4 || run.floor >= 15)) {
+    if (second && (run.heat >= 2 || run.floor >= 10)) {
       run.enemies.push(makeEnemy(run, pick(run, pool), second.x, second.y));
     }
   } else {
     const heatExtra = (run.heat >= 3 ? 1 : 0) + (run.heat >= 5 ? 1 : 0) + (run.heat >= 7 ? 1 : 0) + (run.heat >= 9 ? 1 : 0);
-    const count = Math.min(7, 3 + Math.floor((run.floor - 1) / 6) + heatExtra);
+    const count = Math.min(8, 4 + Math.floor((run.floor - 1) / 6) + heatExtra);
     for (let i = 0; i < count; i++) {
       const spot = openSpot(3);
       if (spot) {
