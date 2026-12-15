@@ -7,6 +7,40 @@ export interface LoadResult {
   cloud: boolean;
 }
 
+/** Mirror of the cloud row, used only while offline / before a write lands. */
+const LOCAL_KEY = 'echo-run-save';
+
+function hasStorage(): boolean {
+  return typeof window !== 'undefined' && !!window.localStorage;
+}
+
+function makeSave(meta: MetaState, run: RunState | null): GameSave {
+  return { version: SAVE_VERSION, meta, run };
+}
+
+/** Synchronous snapshot so a fast tab close can never lose the last move. */
+export function rememberLocal(meta: MetaState, run: RunState | null): void {
+  if (!hasStorage()) return;
+  try {
+    window.localStorage.setItem(LOCAL_KEY, JSON.stringify(makeSave(meta, run)));
+  } catch {
+    // Storage can be full or blocked; cloud remains the source of truth.
+  }
+}
+
+function readLocal(): GameSave | null {
+  if (!hasStorage()) return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_KEY);
+    if (!raw) return null;
+    const save = JSON.parse(raw) as GameSave;
+    if (typeof save?.version !== 'number' || !save.meta || typeof save.meta !== 'object') return null;
+    return save;
+  } catch {
+    return null;
+  }
+}
+
 /** Fills fields added in later versions so older metas keep their progress. */
 function migrateMeta(raw: unknown): MetaState {
   const base = newMeta();
@@ -17,24 +51,19 @@ function migrateMeta(raw: unknown): MetaState {
   return meta;
 }
 
-export async function loadGame(): Promise<LoadResult> {
-  try {
-    const response = await fetch('/api/game-save', { cache: 'no-store' });
-    if (!response.ok) throw new Error('unavailable');
-    const body = (await response.json()) as { save: GameSave | null };
-    const save = body.save;
-    if (!save) return { meta: newMeta(), run: null, cloud: true };
-    const meta = migrateMeta(save.meta);
+function hydrate(save: GameSave, cloud: boolean): LoadResult {
+  return {
+    meta: migrateMeta(save.meta),
     // A run from an older engine version cannot be resumed safely; keep the meta.
-    const run = save.version === SAVE_VERSION ? save.run : null;
-    return { meta, run, cloud: true };
-  } catch {
-    return { meta: newMeta(), run: null, cloud: false };
-  }
+    run: save.version === SAVE_VERSION ? save.run : null,
+    cloud,
+  };
 }
 
-export async function saveGame(meta: MetaState, run: RunState | null): Promise<boolean> {
-  const save: GameSave = { version: SAVE_VERSION, meta, run };
+/** Cloud writes are serialized so an older state can never overwrite a newer one. */
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+async function putSave(save: GameSave): Promise<boolean> {
   try {
     const response = await fetch('/api/game-save', {
       method: 'PUT',
@@ -45,5 +74,43 @@ export async function saveGame(meta: MetaState, run: RunState | null): Promise<b
     return response.ok;
   } catch {
     return false;
+  }
+}
+
+export function saveGame(meta: MetaState, run: RunState | null): Promise<boolean> {
+  const save = makeSave(meta, run);
+  rememberLocal(meta, run);
+  const task = writeQueue.then(() => putSave(save));
+  // Keep the chain alive even after a failure so later saves still run.
+  writeQueue = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  return task;
+}
+
+export async function loadGame(): Promise<LoadResult> {
+  const local = readLocal();
+  try {
+    const response = await fetch('/api/game-save', { cache: 'no-store' });
+    if (!response.ok) throw new Error('unavailable');
+    const body = (await response.json()) as { save: GameSave | null };
+    const save = body.save;
+    if (!save) {
+      if (local) {
+        // The device has progress the cloud doesn't: restore it there.
+        void saveGame(local.meta, local.run);
+        const restored = hydrate(local, true);
+        rememberLocal(restored.meta, restored.run);
+        return restored;
+      }
+      return { meta: newMeta(), run: null, cloud: true };
+    }
+    const result = hydrate(save, true);
+    // Make the cloud state the local fallback from now on.
+    rememberLocal(result.meta, result.run);
+    return result;
+  } catch {
+    return local ? hydrate(local, false) : { meta: newMeta(), run: null, cloud: false };
   }
 }

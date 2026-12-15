@@ -1,20 +1,33 @@
 'use client';
 
-import useSWR from 'swr';
-import { loadGame } from '@/lib/game/save';
+import { useEffect, useState } from 'react';
+import { loadGame, type LoadResult } from '@/lib/game/save';
 import GameSession from './game/GameSession';
 
 interface Props {
   onExit: () => void;
 }
 
+/** Keep the loaded save across tab switches so we never show a stale empty game. */
+let cached: LoadResult | null = null;
+
 export default function Game({ onExit }: Props) {
-  const { data } = useSWR('echo-run-save', loadGame, {
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-    revalidateIfStale: false,
-    shouldRetryOnError: false,
-  });
+  const [data, setData] = useState<LoadResult | null>(cached);
+
+  useEffect(() => {
+    if (cached) {
+      setData(cached);
+      return;
+    }
+    let alive = true;
+    void loadGame().then((result) => {
+      cached = result;
+      if (alive) setData(result);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   if (!data) {
     return (

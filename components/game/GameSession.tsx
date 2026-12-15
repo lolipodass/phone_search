@@ -56,7 +56,7 @@ import {
 } from '@/lib/game/engine';
 import { actOf } from '@/lib/game/generate';
 import { newSeed } from '@/lib/game/rng';
-import { saveGame, type LoadResult } from '@/lib/game/save';
+import { rememberLocal, saveGame, type LoadResult } from '@/lib/game/save';
 import { FLOORS, MAX_HEAT, type Gear, type MetaState, type RunState } from '@/lib/game/types';
 import Board from './Board';
 import MenuView, { type MenuModel, type MenuOption } from './MenuView';
@@ -138,8 +138,14 @@ export default function GameSession({ initial, onExit }: Props) {
   const [notice, setNotice] = useState('');
   const [saveState, setSaveState] = useState<SaveState>(initial.cloud ? 'saved' : 'offline');
   const skipFirstSave = useRef(true);
+  // Always points at the newest state, including between renders.
+  const latest = useRef({ meta, run });
+  latest.current = { meta, run };
 
   useEffect(() => {
+    // Snapshot immediately; the debounced cloud write may never get the chance
+    // to finish if the tab is closed right after a move.
+    rememberLocal(meta, run);
     if (skipFirstSave.current) {
       skipFirstSave.current = false;
       return;
@@ -151,6 +157,24 @@ export default function GameSession({ initial, onExit }: Props) {
     }, 600);
     return () => window.clearTimeout(timer);
   }, [meta, run, initial.cloud]);
+
+  // Feature-phone browsers often discard a tab without firing a clean exit.
+  useEffect(() => {
+    const flush = () => {
+      const current = latest.current;
+      rememberLocal(current.meta, current.run);
+      if (initial.cloud) void saveGame(current.meta, current.run);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [initial.cloud]);
 
   const goScreen = (next: Screen, nextCursor = 0) => {
     setScreen(next);
@@ -171,7 +195,9 @@ export default function GameSession({ initial, onExit }: Props) {
   };
 
   const exitGame = () => {
-    if (initial.cloud) void saveGame(meta, run);
+    const current = latest.current;
+    rememberLocal(current.meta, current.run);
+    if (initial.cloud) void saveGame(current.meta, current.run);
     onExit();
   };
 
@@ -269,7 +295,7 @@ export default function GameSession({ initial, onExit }: Props) {
       body: [
         `Echoes ${meta.echoes} · Runs ${meta.runs} · Wins ${meta.wins}`,
         `Best floor ${meta.bestFloor}/${FLOORS} · Heat ${meta.heatUnlocked}/${MAX_HEAT}`,
-        ...(initial.cloud ? [] : ['Offline: progress will not be saved.']),
+        ...(initial.cloud ? [] : ['Cloud unavailable: progress is kept on this device.']),
       ],
       options,
       onBack: exitGame,

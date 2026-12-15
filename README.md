@@ -7,6 +7,7 @@ A tiny, keyboard-first search app for very small screens, hosted on Vercel.
 - Three search modes in one bar: **DDG** (default), **Google**, and **URL** (open the typed address directly).
 - Cloud **search history** (last 100 entries), shared across all your phones via Supabase.
 - Cloud **bookmarks** (last 100) with custom names.
+- **Echo Run** roguelike (Game tab, key `6`) with cloud saves: meta progress and the current run are written to Supabase automatically.
 - Turn any history entry into a bookmark with the `☆` button — the name and URL are prefilled for you to confirm.
 - Built for ~240×360 viewports and full tab/keyboard navigation; touch also works.
 
@@ -108,6 +109,12 @@ Nothing in the app advertises this feature — no button, label, or hint.
 - Searching while unlocked **never writes to history**. Secret links live in their own table and every request to `/api/secret-bookmarks` must carry the code in an `x-secret-code` header.
 - Change the code with the `NEXT_PUBLIC_SECRET_CODE` build variable (keep it 4 digits starting with 9). Because a 4-digit code is short, treat this as hiding links from casual users, not strong security.
 - Run the updated `supabase/schema.sql` again so the `secret_bookmarks` table is created.
+
+## Echo Run saves
+
+Game progress is stored in one row (`id = 1`) of the `game_saves` table created by `supabase/schema.sql`: the versioned JSON holds meta progress (echoes, upgrades, unlocks, codex) and the active run. Re-run the schema in the Supabase SQL editor if you deployed before the game was added; without the table the app falls back to saving on the current device only.
+
+Saves are written a moment after any change, on exit, and when the tab is hidden or closed. Writes are serialized so an older state cannot overwrite a newer one, and a local snapshot is kept as a safety net if Supabase is unreachable. The header badge shows `saved`, `saving…`, or `offline`.
 
 ## Notes
 
